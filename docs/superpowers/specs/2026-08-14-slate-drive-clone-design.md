@@ -15,13 +15,13 @@ The goal is a finished app built end to end, not a learning exercise. Success me
 
 | Concern | Choice |
 |---|---|
-| Framework | Next.js 15, App Router, Server Actions |
-| UI runtime | React 19 |
+| Framework | Next.js 16, App Router, Server Actions |
+| UI runtime | React 19 (stable) |
 | Language | TypeScript |
-| Styling | Tailwind CSS |
+| Styling | Tailwind CSS 4, CSS first config |
 | Components | shadcn/ui on Radix primitives |
 | Backend | Appwrite Cloud (Auth, Databases, Storage) |
-| SDK | `node-appwrite` (server only) |
+| SDK | `node-appwrite` v27 (server only) |
 | Forms | react-hook-form + zod |
 | Upload | react-dropzone |
 | Charts | Recharts |
@@ -37,7 +37,7 @@ The goal is a finished app built end to end, not a learning exercise. Success me
 - Project ID: `6a7e376d001c6946de06`
 - API key secret: supplied, stored only in gitignored `.env.local`
 
-Database, collection and bucket IDs do not exist yet. `scripts/setup-appwrite.ts` creates them and their values are filled into `.env.local` afterwards.
+Database, table and bucket IDs do not exist yet. `scripts/setup-appwrite.ts` creates them and their values are filled into `.env.local` afterwards.
 
 ## Architecture
 
@@ -50,25 +50,25 @@ The only code that constructs SDK clients. Two factories:
 - `createSessionClient()` reads the session token from the httpOnly cookie and acts as the logged in user. Used for all normal reads and writes.
 - `createAdminClient()` uses the secret API key. Used only for account creation and OTP verification, where no session exists yet.
 
-Both return a narrow object exposing only the services needed (`account`, `databases`, `storage`), so callers cannot reach for arbitrary SDK surface.
+Both return a narrow object exposing only the services needed (`account`, `tables`, `storage`, `tokens`), so callers cannot reach for arbitrary SDK surface.
 
 ### 2. Server Actions (`lib/actions/`)
 
 The app's entire API surface. Two modules:
 
 **`user.actions.ts`**
-- `createAccount(fullName, email)` creates the Appwrite auth user plus the `users` document, sends the OTP
+- `createAccount(fullName, email)` creates the Appwrite auth user plus the `users` row, sends the OTP
 - `signIn(email)` sends an OTP to an existing account
 - `verifyOtp(accountId, otp)` exchanges the OTP for a session, sets the httpOnly cookie
 - `getCurrentUser()` returns the logged in user document or null
 - `signOut()` deletes the session and clears the cookie
 
 **`file.actions.ts`**
-- `uploadFile(file, ownerId, accountId)` writes to the bucket, then creates the `files` document
+- `uploadFile(file, ownerId, accountId)` writes to the bucket, then creates the `files` row
 - `getFiles({ types, searchText, sort, limit })` returns files owned by or shared with the current user
 - `renameFile(fileId, name, extension)`
 - `updateFileUsers(fileId, emails)` for sharing
-- `deleteFile(fileId, bucketFileId)` removes both the document and the bucket object
+- `deleteFile(fileId, bucketFileId)` removes both the row and the bucket object
 - `getTotalSpaceUsed()` aggregates sizes per type for the dashboard
 
 Every action takes plain arguments and returns plain serializable data. No SDK objects cross the boundary.
@@ -79,9 +79,9 @@ Server Components call actions directly during render. Client Components call ac
 
 ## Data model
 
-One Appwrite database, two collections, one storage bucket.
+One Appwrite database, two tables, one storage bucket.
 
-### `users` collection
+### `users` table
 
 One document per account, created at signup.
 
@@ -92,7 +92,7 @@ One document per account, created at signup.
 | `avatar` | string | URL, defaults to a placeholder |
 | `accountId` | string | indexed, links to the Appwrite Auth user |
 
-### `files` collection
+### `files` table
 
 One document per upload. The bytes live in the bucket; this is metadata plus access control.
 
@@ -102,8 +102,7 @@ One document per upload. The bytes live in the bucket; this is metadata plus acc
 | `type` | enum | `document`, `image`, `video`, `audio`, `other` |
 | `extension` | string | |
 | `size` | integer | bytes |
-| `url` | string | bucket view URL |
-| `bucketFileId` | string | needed to delete the underlying object |
+| `bucketFileId` | string | needed to build URLs and to delete the underlying object |
 | `owner` | relationship | to `users` |
 | `accountId` | string | indexed, for owner queries |
 | `users` | string[] | emails this file is shared with |
@@ -112,6 +111,29 @@ One document per upload. The bytes live in the bucket; this is metadata plus acc
 
 - Maximum file size: 50 MB, enforced client side before upload begins and again inside `uploadFile`
 - Dashboard measures consumed space against a 2 GB total, matching the Appwrite free tier
+- Bucket is **not** publicly readable. Read access is granted per request via file tokens, see below.
+
+### File access
+
+Because sessions live in a httpOnly cookie on our own domain, the browser holds no Appwrite credential. A bare bucket URL would therefore be rejected. Two rejected alternatives: a public read bucket, which grants permanent access to anyone holding a URL and makes unsharing meaningless; and proxying bytes through a route handler, which doubles bandwidth against a 2 GB free tier and removes CDN caching.
+
+Instead, file URLs are minted server side at read time:
+
+```ts
+const token = await tokens.createFileToken({ bucketId, fileId, expire: <1 hour from now> })
+const url = `${endpoint}/storage/buckets/${bucketId}/files/${fileId}/view?project=${projectId}&token=${token.secret}`
+```
+
+The browser then loads bytes directly from Appwrite. URLs expire, so a leaked link stops working, and revoking a share genuinely revokes access once existing tokens lapse.
+
+Consequences that ripple through the implementation:
+
+- No `url` column is stored. A stored URL would embed an expired token. URLs are generated per request.
+- `getFiles` mints one token per returned file. This is a real per request cost and is the first thing to optimise if listing becomes slow.
+
+### SDK terminology
+
+Appwrite renamed its database primitives. Current `node-appwrite` uses **`TablesDB`**, **tables**, and **rows** where the tutorial uses `Databases`, collections, and documents. This spec says "table" and "row" for the API surface, while `users` and `files` remain the resource names. Positional arguments are deprecated throughout v27; all calls use the object parameter form.
 
 ### Sharing model
 
@@ -206,8 +228,8 @@ Required variables:
 | `NEXT_PUBLIC_APPWRITE_ENDPOINT` | yes | |
 | `NEXT_PUBLIC_APPWRITE_PROJECT` | yes | |
 | `NEXT_PUBLIC_APPWRITE_DATABASE` | yes | |
-| `NEXT_PUBLIC_APPWRITE_USERS_COLLECTION` | yes | |
-| `NEXT_PUBLIC_APPWRITE_FILES_COLLECTION` | yes | |
+| `NEXT_PUBLIC_APPWRITE_USERS_TABLE` | yes | |
+| `NEXT_PUBLIC_APPWRITE_FILES_TABLE` | yes | |
 | `NEXT_PUBLIC_APPWRITE_BUCKET` | yes | |
 | `NEXT_APPWRITE_KEY` | **no** | secret API key, server only |
 
@@ -222,5 +244,5 @@ Appwrite resource creation (database, both collections with their attributes and
 ## Known risks
 
 - **Appwrite free tier limits.** 2 GB storage and a 50 MB per file cap are product constraints here, not just config. The dashboard is designed around the 2 GB figure; if the plan changes, that constant moves.
-- **React 19 with Next.js 15.** The reference repo pins a React 19 release candidate. Current stable React 19 should be used instead, and any shadcn or Radix peer dependency warnings resolved at scaffold time rather than ignored.
+- **Version drift from the reference.** The tutorial is from November 2024 and uses Next.js 15, Tailwind 3, and a React 19 release candidate. This project targets current stable instead: Next.js 16, Tailwind 4, React 19.2 stable. Consequences: design tokens live in CSS under `@theme` rather than in a `tailwind.config.ts`, and any code copied from the reference repo needs checking rather than pasting.
 - **OTP in end to end tests.** Playwright cannot read a real inbox. The E2E suite reads the OTP server side through the Appwrite admin client against the dedicated test project. If that proves unworkable, the fallback is to test every flow except signup against a pre seeded session.
