@@ -1,4 +1,4 @@
-import { test as base, expect } from "@playwright/test";
+import { test as base, expect, type Page } from "@playwright/test";
 import { Client, Users, TablesDB, ID, Query } from "node-appwrite";
 import { readEnv } from "@/lib/appwrite/env";
 
@@ -75,11 +75,30 @@ export async function issueOtp(userId: string): Promise<string> {
   return token.secret;
 }
 
-export const test = base.extend<{ user: TestUser }>({
+export const test = base.extend<{ user: TestUser; signedInPage: Page }>({
   user: async ({}, use) => {
     const user = await createTestUser();
     await use(user);
     await deleteTestUser(user.userId);
+  },
+
+  /**
+   * Runs the real sign in flow (not a cookie shortcut) so the resulting
+   * page is indistinguishable from an actual signed in visitor. Depends
+   * on `user` so the two always refer to the same test account.
+   */
+  signedInPage: async ({ page, user }, use) => {
+    await page.goto("/sign-in");
+    await page.getByLabel(/email/i).fill(user.email);
+    await page.getByRole("button", { name: /send code/i }).click();
+    await expect(page.getByText(/enter the code/i)).toBeVisible();
+
+    const secret = await issueOtp(user.userId);
+    await page.getByRole("textbox", { name: /code/i }).fill(secret);
+    await page.getByRole("button", { name: /verify/i }).click();
+
+    await expect(page).toHaveURL("/");
+    await use(page);
   },
 });
 
