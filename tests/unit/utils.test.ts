@@ -111,11 +111,11 @@ describe("sortToOrder", () => {
 
 describe("isFileTooLarge", () => {
   it("accepts a file at exactly the limit", () => {
-    expect(isFileTooLarge(50 * 1024 * 1024)).toBe(false);
+    expect(isFileTooLarge(50_000_000)).toBe(false);
   });
 
   it("rejects a file one byte over", () => {
-    expect(isFileTooLarge(50 * 1024 * 1024 + 1)).toBe(true);
+    expect(isFileTooLarge(50_000_000 + 1)).toBe(true);
   });
 });
 
