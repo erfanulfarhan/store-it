@@ -1,0 +1,70 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@theme {
+  --color-bg: #0b0b0c;
+  --color-surface: #141416;
+  --color-fg: #f4f1ea;
+  --color-muted: #8b8b94;
+  --color-accent: #c6f24e;
+  --color-accent-fg: #0b0b0c;
+  --color-border: #26262a;
+  --color-danger: #f2564e;
+
+  --font-display: var(--font-bricolage), sans-serif;
+  --font-ui: var(--font-inter), sans-serif;
+
+  --radius-card: 0.75rem;
+}
+
+html, body {
+  background-color: var(--color-bg);
+  color: var(--color-fg);
+}
+
+/* Slate is a dark-only interface by design. Declaring the scheme stops
+   the browser painting white behind dialogs and form controls. */
+:root {
+  color-scheme: dark;
+}
+
+/* shadcn/ui components read these names directly. Slate has one colour
+   scheme, so each one is wired straight to the tokens above instead of
+   duplicating a light and dark set. Do not add a .dark class or a second
+   theme here, Slate is dark-only by design. */
+@theme {
+  --color-background: var(--color-bg);
+  --color-foreground: var(--color-fg);
+  --color-card: var(--color-surface);
+  --color-card-foreground: var(--color-fg);
+  --color-popover: var(--color-surface);
+  --color-popover-foreground: var(--color-fg);
+  --color-primary: var(--color-accent);
+  --color-primary-foreground: var(--color-accent-fg);
+  --color-secondary: var(--color-surface);
+  --color-secondary-foreground: var(--color-fg);
+  --color-muted-foreground: var(--color-muted);
+  --color-accent-foreground: var(--color-accent-fg);
+  --color-destructive: var(--color-danger);
+  --color-destructive-foreground: var(--color-fg);
+  --color-input: var(--color-border);
+  --color-ring: var(--color-accent);
+
+  /* Not specified by the design brief. Derived from the existing palette
+     so the chart component has five distinct series to draw with. Revisit
+     when a screen actually needs chart colours. */
+  --color-chart-1: var(--color-accent);
+  --color-chart-2: var(--color-fg);
+  --color-chart-3: var(--color-muted);
+  --color-chart-4: var(--color-danger);
+  --color-chart-5: var(--color-border);
+
+  --radius: var(--radius-card);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+}
