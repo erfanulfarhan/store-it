@@ -9,7 +9,8 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "setup": "tsx --env-file=.env.local scripts/setup-appwrite.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
