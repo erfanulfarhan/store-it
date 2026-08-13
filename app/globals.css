@@ -2,6 +2,14 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
+/* Slate is dark-only, there is no light mode to opt in or out of. shadcn's
+   generated components ship dark: utility classes (button.tsx, input.tsx,
+   input-otp.tsx, avatar.tsx, dropdown-menu.tsx). Tailwind 4's default dark:
+   variant matches prefers-color-scheme, which would make those classes
+   depend on the visitor's OS setting. Redefining the variant to always
+   match makes them apply unconditionally instead. */
+@custom-variant dark (&);
+
 @theme {
   --color-bg: #0b0b0c;
   --color-surface: #141416;
