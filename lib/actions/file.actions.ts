@@ -86,7 +86,25 @@ export const uploadFile = wrapAction(async (formData: FormData) => {
     // deletable anywhere in the app. If it can't be created, the file it
     // would have pointed to must not survive as an orphan nothing can
     // ever reach, so it is removed here rather than left to leak storage.
-    await storage.deleteFile({ bucketId: env.bucketId, fileId: uploaded.$id });
+    //
+    // This delete has its own try/catch, deliberately: it is a best
+    // effort cleanup, not the reason the request failed. If it also
+    // throws (network blip, transient 5xx, rate limit), that failure is
+    // only logged, with the bucket and file id needed to find the orphan
+    // later, and the ORIGINAL createRow error is what gets rethrown
+    // either way. Letting the rollback's own error propagate instead
+    // would report the wrong failure to the caller (masking why the
+    // upload actually failed) while still leaving the orphan behind, the
+    // exact bug this rollback exists to prevent.
+    try {
+      await storage.deleteFile({ bucketId: env.bucketId, fileId: uploaded.$id });
+    } catch (cleanupError) {
+      console.error(
+        "[uploadFile] failed to roll back orphaned bucket file",
+        { bucketId: env.bucketId, fileId: uploaded.$id },
+        cleanupError
+      );
+    }
     throw error;
   }
 
