@@ -12,7 +12,7 @@ import { createAccount, signIn } from "@/lib/actions/user.actions";
 export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
-  const [accountId, setAccountId] = useState<string | null>(null);
+  const [otpSent, setOtpSent] = useState(false);
   const [pending, setPending] = useState(false);
 
   const isSignUp = mode === "sign-up";
@@ -29,7 +29,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
       toast.error(result.error);
       return;
     }
-    setAccountId(result.data.accountId);
+    setOtpSent(true);
   }
 
   return (
@@ -82,12 +82,8 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
         </p>
       </form>
 
-      {accountId && (
-        <OtpModal
-          accountId={accountId}
-          email={email}
-          onClose={() => setAccountId(null)}
-        />
+      {otpSent && (
+        <OtpModal email={email} onClose={() => setOtpSent(false)} />
       )}
     </>
   );

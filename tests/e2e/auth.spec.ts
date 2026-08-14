@@ -1,4 +1,4 @@
-import { test, expect, issueOtp } from "./fixtures";
+import { test, expect, issueOtp, deleteUserRow } from "./fixtures";
 
 test("an existing user signs in with an OTP and lands on the dashboard", async ({
   page,
@@ -44,4 +44,16 @@ test("signedInPage fixture lands an authenticated user on the dashboard", async 
   user,
 }) => {
   await expect(signedInPage.getByText(user.email)).toBeVisible();
+});
+
+test("a profile row deleted out from under an active session redirects to sign in instead of crashing", async ({
+  signedInPage,
+  user,
+}) => {
+  // Mirrors the reviewer's repro: the auth account (and its session) is
+  // still perfectly valid, but Slate's own profile row for it is gone.
+  await deleteUserRow(user.userId);
+
+  await signedInPage.goto("/");
+  await expect(signedInPage).toHaveURL(/sign-in/);
 });

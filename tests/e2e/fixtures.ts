@@ -75,6 +75,27 @@ export async function issueOtp(userId: string): Promise<string> {
   return token.secret;
 }
 
+/**
+ * Deletes only the profile row, leaving the auth user (and any active
+ * session) intact. Used to reproduce a session that outlives its own
+ * profile row, e.g. an admin deleting a user record out from under a
+ * visitor who is still signed in.
+ */
+export async function deleteUserRow(userId: string): Promise<void> {
+  const rows = await tables.listRows({
+    databaseId: env.databaseId,
+    tableId: env.usersTableId,
+    queries: [Query.equal("accountId", [userId])],
+  });
+  for (const row of rows.rows) {
+    await tables.deleteRow({
+      databaseId: env.databaseId,
+      tableId: env.usersTableId,
+      rowId: row.$id,
+    });
+  }
+}
+
 export const test = base.extend<{ user: TestUser; signedInPage: Page }>({
   user: async ({}, use) => {
     const user = await createTestUser();
@@ -98,6 +119,8 @@ export const test = base.extend<{ user: TestUser; signedInPage: Page }>({
     await page.getByRole("button", { name: /verify/i }).click();
 
     await expect(page).toHaveURL("/");
+    // This `use` is Playwright's fixture teardown helper, not the React hook.
+    // eslint-disable-next-line react-hooks/rules-of-hooks
     await use(page);
   },
 });

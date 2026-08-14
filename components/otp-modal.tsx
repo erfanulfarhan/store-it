@@ -14,11 +14,9 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp
 import { verifyOtp } from "@/lib/actions/user.actions";
 
 export function OtpModal({
-  accountId,
   email,
   onClose,
 }: {
-  accountId: string;
   email: string;
   onClose: () => void;
 }) {
@@ -30,7 +28,7 @@ export function OtpModal({
   async function onVerify() {
     setPending(true);
     setError(null);
-    const result = await verifyOtp({ accountId, otp });
+    const result = await verifyOtp({ email, otp });
     setPending(false);
 
     if (!result.ok) {
