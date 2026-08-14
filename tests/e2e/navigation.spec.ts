@@ -91,10 +91,17 @@ test("the mobile drawer marks the active nav item, and only that one, with aria-
 // had no .length and was silently dropped too). This is the end-to-end
 // proof that the fixed guard actually 404s a real request, not just a
 // unit-level return value.
+//
+// The copy asserted here is Slate's own app/not-found.tsx (Task 13), not
+// Next's built in 404 text: this test only cares that the guard still
+// produces a real 404 status and a real not found page, not which exact
+// words that page uses.
 test("a prototype chain slug like __proto__ 404s instead of rendering a bogus listing", async ({
   signedInPage,
 }) => {
   const response = await signedInPage.goto("/__proto__");
   expect(response?.status()).toBe(404);
-  await expect(signedInPage.getByText(/could not be found/i)).toBeVisible();
+  await expect(
+    signedInPage.getByText(/not found|no such page/i)
+  ).toBeVisible();
 });
