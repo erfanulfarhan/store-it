@@ -2,6 +2,7 @@
 
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { SORT_KEYS } from "@/types";
+import { parseSort } from "@/lib/utils";
 
 const LABELS: Record<(typeof SORT_KEYS)[number], string> = {
   "createdAt-desc": "Newest first",
@@ -20,7 +21,7 @@ export function SortSelect() {
   return (
     <select
       aria-label="Sort"
-      defaultValue={params.get("sort") ?? "createdAt-desc"}
+      value={parseSort(params.get("sort"))}
       onChange={(event) => {
         const next = new URLSearchParams(params);
         next.set("sort", event.target.value);

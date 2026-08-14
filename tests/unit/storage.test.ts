@@ -6,7 +6,7 @@ import type { SlateFile } from "@/types";
 function file(partial: Partial<SlateFile>): SlateFile {
   return {
     id: "1", name: "a.txt", type: "document", extension: "txt", size: 100,
-    bucketFileId: "b", accountId: "acc", users: [], ownerName: "", ownerEmail: "",
+    bucketFileId: "b", accountId: "acc", users: [],
     createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
     // null, not "": SlateFile.url is `string | null` (Task 10), and null
     // is the value that actually means "no usable link". An empty string

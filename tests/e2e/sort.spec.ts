@@ -58,3 +58,28 @@ test("an invalid sort in the URL falls back rather than erroring", async ({
   await signedInPage.goto("/documents?sort=nonsense");
   await expect(signedInPage.getByTestId("file-name").first()).toBeVisible();
 });
+
+test("the sort control stays in sync with the URL on back and forward", async ({
+  signedInPage,
+}) => {
+  const select = signedInPage.getByLabel(/sort/i);
+
+  await signedInPage.goto("/documents");
+  await select.selectOption("name-asc");
+  await expect(signedInPage).toHaveURL(/sort=name-asc/);
+
+  await select.selectOption("name-desc");
+  await expect(signedInPage).toHaveURL(/sort=name-desc/);
+
+  // Same route, two history entries differing only in the sort query
+  // param: an uncontrolled select (defaultValue) keeps showing whatever
+  // it last rendered, so it would desync from the URL here even though
+  // the listing itself re-renders correctly.
+  await signedInPage.goBack();
+  await expect(signedInPage).toHaveURL(/sort=name-asc/);
+  await expect(select).toHaveValue("name-asc");
+
+  await signedInPage.goForward();
+  await expect(signedInPage).toHaveURL(/sort=name-desc/);
+  await expect(select).toHaveValue("name-desc");
+});

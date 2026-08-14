@@ -21,8 +21,6 @@ export interface SlateFile {
   bucketFileId: string;
   accountId: string;
   users: string[];
-  ownerName: string;
-  ownerEmail: string;
   createdAt: string;
   updatedAt: string;
   /**

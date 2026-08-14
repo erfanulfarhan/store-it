@@ -491,13 +491,14 @@ export const deleteFile = wrapAction(
  * of 25, the exact bug getFiles's own LISTING_LIMIT comment (and
  * tests/e2e/getfiles-resilience.spec.ts) already had to guard against.
  * 5000 is generous enough that no real account on this project is
- * expected to hit it, but if one ever does, this summary under-reports
- * silently past that point: rows.total (Appwrite's real server-side
- * count) is not surfaced to the caller here the way getFiles does via
- * truncationNotice, so a caller past the ceiling would see a chart and a
- * per type total that both look complete but are not. Worth revisiting
- * with the same total/shown pairing getFiles uses if this ever becomes a
- * real risk instead of a theoretical one.
+ * expected to hit it, but if one ever does, this now surfaces that the
+ * same way getFiles does: rows.total (Appwrite's real server-side row
+ * count for this accountId) is returned alongside the summary as
+ * `total`, separate from the summary's own StorageSummary.total (the
+ * account's storage quota, an unrelated number), so the caller can pair
+ * it with `shown` via truncationNotice and render an honest notice
+ * instead of a chart that silently looks complete past the ceiling. No
+ * pagination added, this only makes an eventual truncation discoverable.
  */
 export const getStorageSummary = wrapAction(async () => {
   // Not wrapped in try/catch: see the identical note on uploadFile above,
@@ -523,5 +524,9 @@ export const getStorageSummary = wrapAction(async () => {
     rowToSlateFile(row as unknown as Record<string, unknown>, null, user.accountId)
   );
 
-  return summariseFiles(files);
+  return {
+    summary: summariseFiles(files),
+    shown: files.length,
+    total: rows.total,
+  };
 });

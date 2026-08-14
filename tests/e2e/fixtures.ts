@@ -316,6 +316,8 @@ export async function deleteAuthUser(userId: string): Promise<void> {
 export const test = base.extend<{ user: TestUser; signedInPage: Page }>({
   user: async ({}, use) => {
     const user = await createTestUser();
+    // This `use` is Playwright's fixture teardown helper, not the React hook.
+    // eslint-disable-next-line react-hooks/rules-of-hooks
     await use(user);
     await deleteTestUser(user.userId);
   },

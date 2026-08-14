@@ -81,6 +81,22 @@ describe("formatBytes", () => {
   it("drops a trailing zero decimal", () => {
     expect(formatBytes(1024)).toBe("1 KB");
   });
+
+  it("promotes to MB one byte below the MB boundary", () => {
+    expect(formatBytes(1048575)).toBe("1 MB");
+  });
+
+  it("stays at the MB boundary itself", () => {
+    expect(formatBytes(1048576)).toBe("1 MB");
+  });
+
+  it("promotes to GB one byte below the GB boundary", () => {
+    expect(formatBytes(1073741823)).toBe("1 GB");
+  });
+
+  it("stays at the GB boundary itself", () => {
+    expect(formatBytes(1073741824)).toBe("1 GB");
+  });
 });
 
 describe("parseSort", () => {
@@ -107,6 +123,11 @@ describe("sortToOrder", () => {
       field: "$createdAt",
       direction: "desc",
     });
+  });
+
+  it("leaves size bare, only createdAt maps to the Appwrite system column", () => {
+    expect(sortToOrder("size-asc")).toEqual({ field: "size", direction: "asc" });
+    expect(sortToOrder("size-desc")).toEqual({ field: "size", direction: "desc" });
   });
 });
 
