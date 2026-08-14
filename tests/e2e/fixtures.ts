@@ -119,6 +119,115 @@ export async function issueOtp(userId: string): Promise<string> {
 }
 
 /**
+ * Name of the cookie Slate's own session lives in (lib/appwrite/client.ts's
+ * SESSION_COOKIE). Duplicated as a literal, not imported: that module
+ * starts with `import "server-only"`, which unconditionally throws when
+ * required outside a Next.js server request (confirmed by reading
+ * node_modules/server-only/index.js, the same reason every other client
+ * factory in this file is hand rolled instead of imported from there).
+ */
+export const SESSION_COOKIE_NAME = "slate-session";
+
+/**
+ * Builds a TablesDB scoped to one browser's real, already-established
+ * session, from the raw cookie value Playwright can read straight off
+ * that browser's cookie jar. lib/appwrite/client.ts's createSessionClient
+ * does exactly the same `setSession(cookieValue)` with the same cookie's
+ * value; this lets a test attempt the identical mutation Slate's own
+ * renameFile/deleteFile actions would perform, using a session an actual
+ * sign in produced, without needing to invoke a Server Action's RSC
+ * transport directly (its action id is a build-time hash, not something
+ * a spec file can address).
+ */
+export function tablesForSession(sessionCookieValue: string): TablesDB {
+  const client = new Client()
+    .setEndpoint(env.endpoint)
+    .setProject(env.projectId)
+    .setSession(sessionCookieValue);
+  return new TablesDB(client);
+}
+
+/**
+ * Looks up the most recently created files-table row owned by the given
+ * auth user id (SlateUser.accountId), via the admin client. Used by the
+ * cross-user mutation security test to get at a row id without adding any
+ * test-only DOM hook to the real UI.
+ */
+export async function findLatestFileRowByAccountId(
+  accountId: string
+): Promise<{ id: string; bucketFileId: string } | null> {
+  const rows = await tables.listRows({
+    databaseId: env.databaseId,
+    tableId: env.filesTableId,
+    queries: [
+      Query.equal("accountId", [accountId]),
+      Query.orderDesc("$createdAt"),
+      Query.limit(1),
+    ],
+  });
+  const row = rows.rows[0];
+  if (!row) return null;
+  return { id: row.$id, bucketFileId: row.bucketFileId as string };
+}
+
+export interface RowMutationAttempt {
+  ok: boolean;
+  /** Appwrite's HTTP-style error code, e.g. 401, when ok is false. */
+  errorCode?: number;
+}
+
+/**
+ * Attempts the exact mutation renameFile (lib/actions/file.actions.ts)
+ * performs, but through the given browser session's own cookie value
+ * rather than through the Server Action itself, since a spec file cannot
+ * address a Server Action's build-time action id directly. Never throws:
+ * an AppwriteException is the expected shape of a "row security rejected
+ * this" result, reported as { ok: false, errorCode }, so the security test
+ * can assert on it directly instead of wrapping every call in try/catch
+ * itself.
+ */
+export async function attemptRenameRow(
+  sessionCookieValue: string,
+  rowId: string,
+  name: string
+): Promise<RowMutationAttempt> {
+  try {
+    await tablesForSession(sessionCookieValue).updateRow({
+      databaseId: env.databaseId,
+      tableId: env.filesTableId,
+      rowId,
+      data: { name },
+    });
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof AppwriteException) {
+      return { ok: false, errorCode: error.code };
+    }
+    throw error;
+  }
+}
+
+/** The deleteFile equivalent of attemptRenameRow above. */
+export async function attemptDeleteRow(
+  sessionCookieValue: string,
+  rowId: string
+): Promise<RowMutationAttempt> {
+  try {
+    await tablesForSession(sessionCookieValue).deleteRow({
+      databaseId: env.databaseId,
+      tableId: env.filesTableId,
+      rowId,
+    });
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof AppwriteException) {
+      return { ok: false, errorCode: error.code };
+    }
+    throw error;
+  }
+}
+
+/**
  * Deletes only the profile row, leaving the auth user (and any active
  * session) intact. Used to reproduce a session that outlives its own
  * profile row, e.g. an admin deleting a user record out from under a

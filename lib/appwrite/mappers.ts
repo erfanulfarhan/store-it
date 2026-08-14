@@ -78,10 +78,19 @@ export async function mintUrl(
  * (scripts/setup-appwrite.ts), which Appwrite expands into the nested
  * related row rather than just its id, so ownerName/ownerEmail read off
  * it directly.
+ *
+ * viewerAccountId is the Appwrite auth user id (SlateUser.accountId) of
+ * whoever is asking, i.e. the caller of getFiles, not a value read off
+ * the row. It only ever produces isOwner, a display hint the UI uses to
+ * hide rename/share/delete for a file the viewer was merely shared on
+ * (Task 10); it grants nothing by itself, since the row's own
+ * accountId/owner never change and the real gate is Appwrite's row-level
+ * update/delete permission set at upload time.
  */
 export function rowToSlateFile(
   row: Record<string, unknown>,
-  url: string
+  url: string,
+  viewerAccountId: string
 ): SlateFile {
   const owner = row.owner as Record<string, unknown> | null | undefined;
 
@@ -99,5 +108,6 @@ export function rowToSlateFile(
     createdAt: row.$createdAt as string,
     updatedAt: row.$updatedAt as string,
     url,
+    isOwner: row.accountId === viewerAccountId,
   };
 }
