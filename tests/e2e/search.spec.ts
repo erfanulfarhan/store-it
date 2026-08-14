@@ -14,7 +14,14 @@ test.beforeEach(async ({ signedInPage }) => {
     // header's upload status entry to appear and clear before uploading
     // the next file, so both rows are guaranteed to exist server side
     // before either test searches for them.
-    const statusEntry = signedInPage.getByText(name);
+    //
+    // Scoped to <header>: Task 12's Recent uploads grid on "/" (this test
+    // never navigates away first) renders the same file name once
+    // router.refresh() catches up, and an unscoped getByText(name) would
+    // then keep matching that persistent card instead of ever reporting
+    // the header's own transient entry as hidden. See sort.spec.ts for
+    // the identical fix and full rationale.
+    const statusEntry = signedInPage.locator("header").getByText(name);
     await expect(statusEntry).toBeVisible({ timeout: 15_000 });
     await expect(statusEntry).toBeHidden({ timeout: 15_000 });
   }

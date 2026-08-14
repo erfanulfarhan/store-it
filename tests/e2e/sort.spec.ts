@@ -21,7 +21,17 @@ test.beforeEach(async ({ signedInPage }) => {
     // navigates away. Without this, two uploads issued back to back can
     // race the real server side write, and /documents can render before
     // either row exists.
-    const statusEntry = signedInPage.getByText(name);
+    //
+    // Scoped to <header>: Task 12's dashboard now shows a "Recent
+    // uploads" grid on "/" itself (this test never navigates away before
+    // reaching this check), so once the upload actually lands and
+    // router.refresh() re-renders that grid, an unscoped getByText(name)
+    // stops resolving to the header's own (now removed) status entry and
+    // starts resolving to the new, persistent Recent uploads card
+    // instead, which never goes away, and the toBeHidden assertion below
+    // would time out waiting for something that is not the widget this
+    // test actually cares about.
+    const statusEntry = signedInPage.locator("header").getByText(name);
     await expect(statusEntry).toBeVisible({ timeout: 15_000 });
     await expect(statusEntry).toBeHidden({ timeout: 15_000 });
   }

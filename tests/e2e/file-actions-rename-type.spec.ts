@@ -25,7 +25,9 @@ test("renaming a document to an image extension moves it from Documents to Image
   });
   await expect(page.getByText(originalName)).toBeVisible({ timeout: 15_000 });
 
-  await page.getByRole("link", { name: "Documents" }).click();
+  // Scoped to <aside>: Task 12's dashboard TypeSummary also renders a
+  // "Documents" link on "/", where this click happens right after upload.
+  await page.locator("aside").getByRole("link", { name: "Documents" }).click();
   await expect(page).toHaveURL("/documents");
   const main = page.locator("main");
   await expect(main.getByText(originalName)).toBeVisible();
@@ -41,7 +43,9 @@ test("renaming a document to an image extension moves it from Documents to Image
   await expect(main.getByText(renamedName)).toHaveCount(0);
   await expect(main.getByText(originalName)).toHaveCount(0);
 
-  // ...and now under Images, not stuck under its old type.
+  // ...and now under Images, not stuck under its old type. Still on
+  // /documents here (no TypeSummary card on this route), so this one link
+  // is already unambiguous without scoping.
   await page.getByRole("link", { name: "Images" }).click();
   await expect(page).toHaveURL("/images");
   await expect(main.getByText(renamedName)).toBeVisible();
@@ -60,7 +64,9 @@ test("renaming an image to a document extension moves it from Images to Document
   });
   await expect(page.getByText(originalName)).toBeVisible({ timeout: 15_000 });
 
-  await page.getByRole("link", { name: "Images" }).click();
+  // Scoped to <aside>: Task 12's dashboard TypeSummary also renders an
+  // "Images" link on "/", where this click happens right after upload.
+  await page.locator("aside").getByRole("link", { name: "Images" }).click();
   await expect(page).toHaveURL("/images");
   const main = page.locator("main");
   await expect(main.getByText(originalName)).toBeVisible();

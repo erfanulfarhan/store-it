@@ -1,7 +1,7 @@
 import { clsx, type ClassValue } from "clsx"
 import { twMerge } from "tailwind-merge"
-import { MAX_FILE_SIZE_BYTES } from "@/lib/constants";
-import type { FileType, SortKey } from "@/types";
+import { MAX_FILE_SIZE_BYTES, TOTAL_STORAGE_BYTES } from "@/lib/constants";
+import type { FileType, SlateFile, SortKey, StorageSummary } from "@/types";
 import { SORT_KEYS } from "@/types";
 
 export function cn(...inputs: ClassValue[]) {
@@ -128,4 +128,36 @@ export function typeSlugToFileTypes(slug: string): FileType[] | null {
  */
 export function truncationNotice(shown: number, total: number): string | null {
   return total > shown ? `Showing the first ${shown} of ${total} files.` : null;
+}
+
+const ALL_FILE_TYPES: FileType[] = ["document", "image", "video", "audio", "other"];
+
+/**
+ * Pure aggregation over an already-fetched list of files: totals used
+ * bytes and groups size/count/latestDate per FileType. Deliberately has
+ * no knowledge of Appwrite, sessions or the caller's identity, so it is
+ * unit tested directly (tests/unit/storage.test.ts) without any client
+ * or network mocking. Every FileType key is present even when a bucket
+ * has no files of that kind (Object.fromEntries over the full
+ * ALL_FILE_TYPES list, not derived from what's actually present), so the
+ * dashboard's per type summary and chart never have to special case a
+ * missing key.
+ */
+export function summariseFiles(files: SlateFile[]): StorageSummary {
+  const byType = Object.fromEntries(
+    ALL_FILE_TYPES.map((type) => [type, { size: 0, count: 0, latestDate: null }])
+  ) as StorageSummary["byType"];
+
+  let used = 0;
+  for (const file of files) {
+    const bucket = byType[file.type];
+    bucket.size += file.size;
+    bucket.count += 1;
+    if (!bucket.latestDate || file.createdAt > bucket.latestDate) {
+      bucket.latestDate = file.createdAt;
+    }
+    used += file.size;
+  }
+
+  return { used, total: TOTAL_STORAGE_BYTES, byType };
 }

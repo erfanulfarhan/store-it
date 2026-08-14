@@ -16,7 +16,12 @@ test.beforeEach(async ({ signedInPage }) => {
     timeout: 15_000,
   });
 
-  await signedInPage.getByRole("link", { name: "Documents" }).click();
+  // Scoped to <aside>: Task 12's dashboard TypeSummary also renders a
+  // "Documents" link on "/", where this beforeEach's upload lands.
+  await signedInPage
+    .locator("aside")
+    .getByRole("link", { name: "Documents" })
+    .click();
   await expect(signedInPage).toHaveURL("/documents");
   // Scoped to <main>: the header's upload status widget (upload.spec.ts)
   // persists across this navigation and would otherwise let this pass on

@@ -31,8 +31,13 @@ test("a signed in user's file listing never includes another user's file", async
   // Confirm user A really can see their own file under Documents before
   // moving on, so a later "not visible" for user B is a real isolation
   // proof rather than a coincidence of the file never having listed at
-  // all (broken upload, wrong file type, etc).
-  await signedInPage.getByRole("link", { name: "Documents" }).click();
+  // all (broken upload, wrong file type, etc). Scoped to <aside>: Task
+  // 12's dashboard TypeSummary also renders a "Documents" link on "/",
+  // where this click happens.
+  await signedInPage
+    .locator("aside")
+    .getByRole("link", { name: "Documents" })
+    .click();
   await expect(signedInPage).toHaveURL("/documents");
   await expect(
     signedInPage.locator("main").getByText(secretFileName)
@@ -54,7 +59,10 @@ test("a signed in user's file listing never includes another user's file", async
     await signedInPage.getByRole("button", { name: /verify/i }).click();
     await expect(signedInPage).toHaveURL("/");
 
-    await signedInPage.getByRole("link", { name: "Documents" }).click();
+    await signedInPage
+      .locator("aside")
+      .getByRole("link", { name: "Documents" })
+      .click();
     await expect(signedInPage).toHaveURL("/documents");
 
     // The actual proof: user B's own listing, scoped to <main> so the

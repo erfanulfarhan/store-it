@@ -20,7 +20,13 @@ test("uploading a document makes it appear under Documents", async ({
     timeout: 15_000,
   });
 
-  await signedInPage.getByRole("link", { name: "Documents" }).click();
+  // Scoped to <aside> (Sidebar's own element): Task 12's dashboard adds
+  // its own "Documents" link via TypeSummary, whose accessible name also
+  // starts with "Documents", and this click happens while still on "/".
+  await signedInPage
+    .locator("aside")
+    .getByRole("link", { name: "Documents" })
+    .click();
   await expect(signedInPage).toHaveURL("/documents");
   // Scoped to <main>, not the whole page: the header (and its upload
   // status widget) is part of the root layout and stays mounted across

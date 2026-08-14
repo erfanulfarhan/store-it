@@ -19,6 +19,7 @@ import {
   parseSort,
   sortToOrder,
   parseShareEmails,
+  summariseFiles,
 } from "@/lib/utils";
 import { MAX_FILE_SIZE_BYTES } from "@/lib/constants";
 import { mintUrl, rowToSlateFile } from "@/lib/appwrite/mappers";
@@ -432,3 +433,58 @@ export const deleteFile = wrapAction(
     return null;
   }
 );
+
+/**
+ * Powers the dashboard's storage chart and per type breakdown
+ * (summariseFiles, lib/utils.ts). Deliberately filters on accountId
+ * alone, not the accountId-or-shared-email Query.or getFiles above uses:
+ * a user's quota counts what they OWN, not what has been shared with
+ * them, so a file shared by someone else must never inflate the
+ * viewer's own usage. This still runs entirely through the session
+ * client, same as getFiles, so this is not an unfiltered read; the
+ * accountId filter is the entire tenant boundary for this query.
+ *
+ * No token is minted here. mintUrl (lib/appwrite/mappers.ts) needs the
+ * admin client's tokens.write scope and exists to let the browser load a
+ * file's bytes; the chart only needs size and createdAt off each row, so
+ * rowToSlateFile is called with url: null rather than paying for up to
+ * 5000 admin-client token mints just to immediately discard every one of
+ * them.
+ *
+ * Query.limit(5000) is a bounded ceiling, not "no limit": passing no
+ * limit at all would silently fall back to Appwrite's default page size
+ * of 25, the exact bug getFiles's own LISTING_LIMIT comment (and
+ * tests/e2e/getfiles-resilience.spec.ts) already had to guard against.
+ * 5000 is generous enough that no real account on this project is
+ * expected to hit it, but if one ever does, this summary under-reports
+ * silently past that point: rows.total (Appwrite's real server-side
+ * count) is not surfaced to the caller here the way getFiles does via
+ * truncationNotice, so a caller past the ceiling would see a chart and a
+ * per type total that both look complete but are not. Worth revisiting
+ * with the same total/shown pairing getFiles uses if this ever becomes a
+ * real risk instead of a theoretical one.
+ */
+export const getStorageSummary = wrapAction(async () => {
+  // Not wrapped in try/catch: see the identical note on uploadFile above,
+  // getCurrentUser() can throw a Next redirect that must propagate, not
+  // be reported as a failed action.
+  const user = await getCurrentUser();
+  if (!user) throw new Error("You are not signed in.");
+
+  const env = appwriteEnv();
+  // Session client, never admin: this is the query the tenant boundary
+  // rests on, same reasoning as getFiles above.
+  const { tables } = await createSessionClient();
+
+  const rows = await tables.listRows({
+    databaseId: env.databaseId,
+    tableId: env.filesTableId,
+    queries: [Query.equal("accountId", [user.accountId]), Query.limit(5000)],
+  });
+
+  const files = rows.rows.map((row) =>
+    rowToSlateFile(row as unknown as Record<string, unknown>, null, user.accountId)
+  );
+
+  return summariseFiles(files);
+});

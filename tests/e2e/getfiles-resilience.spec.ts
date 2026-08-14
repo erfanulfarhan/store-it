@@ -23,7 +23,9 @@ test("a file whose bucket object no longer exists does not take the rest of the 
   });
   await expect(page.getByText(goodName)).toBeVisible({ timeout: 15_000 });
 
-  await page.getByRole("link", { name: "Documents" }).click();
+  // Scoped to <aside>: Task 12's dashboard TypeSummary also renders a
+  // "Documents" link on "/", where this click happens right after upload.
+  await page.locator("aside").getByRole("link", { name: "Documents" }).click();
   await expect(page).toHaveURL("/documents");
   const main = page.locator("main");
   await expect(main.getByText(goodName)).toBeVisible();
