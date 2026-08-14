@@ -27,6 +27,17 @@ export interface SlateFile {
   updatedAt: string;
   /** Signed, expiring. Minted per request, never stored. */
   url: string;
+  /**
+   * True only for the viewer this SlateFile was built for (rowToSlateFile
+   * compares row.accountId to the caller's own accountId, Task 10).
+   * Rename, share and delete are owner-only: a user this file is shared
+   * with (present in `users`, not `accountId`) can view and download,
+   * nothing else. This is a UI-only convenience for hiding those actions;
+   * the real enforcement is Appwrite's row-level update/delete
+   * permission granted to the owner alone (uploadFile), so an attempt
+   * that bypassed this flag entirely would still be rejected server side.
+   */
+  isOwner: boolean;
 }
 
 export interface SlateUser {

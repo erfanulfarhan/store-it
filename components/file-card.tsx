@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { formatBytes } from "@/lib/utils";
+import { FileActions } from "@/components/file-actions";
 import type { SlateFile } from "@/types";
 
 export function FileCard({ file }: { file: SlateFile }) {
@@ -21,16 +22,21 @@ export function FileCard({ file }: { file: SlateFile }) {
         )}
       </div>
 
-      <Link
-        href={file.url}
-        target="_blank"
-        rel="noreferrer"
-        data-testid="file-name"
-        className="block truncate text-sm font-medium"
-      >
-        {file.name}
-      </Link>
-      <p className="text-muted mt-1 text-xs">{formatBytes(file.size)}</p>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <Link
+            href={file.url}
+            target="_blank"
+            rel="noreferrer"
+            data-testid="file-name"
+            className="block truncate text-sm font-medium"
+          >
+            {file.name}
+          </Link>
+          <p className="text-muted mt-1 text-xs">{formatBytes(file.size)}</p>
+        </div>
+        <FileActions file={file} />
+      </div>
     </article>
   );
 }

@@ -172,10 +172,28 @@ async function main() {
   // only read granted) would otherwise keep that narrower permission set
   // forever. Updating unconditionally keeps this script safe to re-run
   // and self-healing for that case.
+  //
+  // rowSecurity: true (Task 10). Table-wide permissions stay exactly
+  // read("users") + create("users"), deliberately not widened with
+  // update("users") or delete("users"): Role.users() is any signed-in
+  // user, and with rowSecurity off that would let anyone rename or
+  // delete anyone else's file, or write their own email into another
+  // user's `users` array and mint themselves a signed token for a file
+  // they do not own. Row-level permissions are additive on top of these
+  // table-level ones, never a replacement, so turning rowSecurity on
+  // does not narrow the existing table-wide read("users") and cannot
+  // regress getFiles's isolation query. uploadFile is the only place
+  // that grants update/delete, scoped per row to Role.user(accountId)
+  // for the uploader alone. Confirmed live against the real project
+  // (a throwaway probe script, not committed): with this exact
+  // combination the owning session client can update and delete its own
+  // row, and a different signed-in user's session client is rejected
+  // with 401 on both, while table-wide read still works for both.
   await tables.updateTable({
     databaseId: DATABASE_ID,
     tableId: FILES_TABLE_ID,
     permissions: FILES_TABLE_PERMISSIONS,
+    rowSecurity: true,
   });
   await createIfMissing("files.name column", () =>
     tables.createStringColumn({

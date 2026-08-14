@@ -1,0 +1,59 @@
+import { test, expect } from "./fixtures";
+
+// signedInPage already runs the real sign in flow (see fixtures.ts); no
+// need to duplicate that six-line block here. Upload lands on whichever
+// page signedInPage starts on (the dashboard, "/", which Task 12 owns and
+// currently has no file grid at all), so this also navigates to
+// Documents before each test, the same way upload.spec.ts does, so the
+// card (and its actions button) actually exists on the page.
+test.beforeEach(async ({ signedInPage }) => {
+  await signedInPage.setInputFiles('input[type="file"]', {
+    name: "notes.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("hello"),
+  });
+  await expect(signedInPage.getByText("notes.txt")).toBeVisible({
+    timeout: 15_000,
+  });
+
+  await signedInPage.getByRole("link", { name: "Documents" }).click();
+  await expect(signedInPage).toHaveURL("/documents");
+  // Scoped to <main>: the header's upload status widget (upload.spec.ts)
+  // persists across this navigation and would otherwise let this pass on
+  // a stale status entry alone, without the grid ever rendering the card.
+  await expect(
+    signedInPage.locator("main").getByText("notes.txt")
+  ).toBeVisible();
+});
+
+test("renaming a file updates the card", async ({ signedInPage: page }) => {
+  const main = page.locator("main");
+  await main.getByRole("button", { name: /actions for notes.txt/i }).click();
+  await page.getByRole("menuitem", { name: /rename/i }).click();
+  await page.getByLabel(/new name/i).fill("renamed.txt");
+  await page.getByRole("button", { name: /save/i }).click();
+
+  await expect(main.getByText("renamed.txt")).toBeVisible();
+  await expect(main.getByText("notes.txt")).toHaveCount(0);
+});
+
+test("sharing rejects an invalid email instead of silently dropping it", async ({
+  signedInPage: page,
+}) => {
+  const main = page.locator("main");
+  await main.getByRole("button", { name: /actions for notes.txt/i }).click();
+  await page.getByRole("menuitem", { name: /share/i }).click();
+  await page.getByLabel(/emails/i).fill("not-an-email");
+  await page.getByRole("button", { name: /share/i }).click();
+
+  await expect(page.getByText(/not-an-email/)).toBeVisible();
+});
+
+test("deleting a file removes it", async ({ signedInPage: page }) => {
+  const main = page.locator("main");
+  await main.getByRole("button", { name: /actions for notes.txt/i }).click();
+  await page.getByRole("menuitem", { name: /delete/i }).click();
+  await page.getByRole("button", { name: /^delete$/i }).click();
+
+  await expect(main.getByText("notes.txt")).toHaveCount(0);
+});
