@@ -38,11 +38,14 @@ interface TokenService {
  * "tokens.write" scope outright ("... (role: users) missing scopes
  * ([\"tokens.write\"])"), regardless of that user owning the file being
  * tokenised. So the caller here is expected to pass the tokens service
- * from createAdminClient(), not createSessionClient(). This is the one
- * deliberate use of the admin client in the file listing path; it never
- * touches the files table itself, so it cannot widen which rows a
- * caller can see. getFiles's own tenant isolation filter (accountId or
- * shared email) still runs entirely through the session client.
+ * from createAdminClient(). Reads of the files table itself also go
+ * through the admin client now (getFiles, getStorageSummary, and
+ * deleteFile's getRow), because the table has no table-level read
+ * grant at all: the server is the authorization boundary for reads,
+ * not the database. mintUrl never touches the files table itself, so
+ * it cannot widen which rows a caller can see; getFiles's own tenant
+ * isolation filter (accountId or shared email) still runs, unchanged,
+ * as part of that same admin-client read.
  */
 export async function mintUrl(
   tokens: TokenService,
@@ -75,9 +78,12 @@ export async function mintUrl(
  * so every field is cast individually instead.
  *
  * row.owner is the ManyToOne relationship column to the users table
- * (scripts/setup-appwrite.ts), which Appwrite expands into the nested
- * related row rather than just its id, so ownerName/ownerEmail read off
- * it directly.
+ * (scripts/setup-appwrite.ts), but Appwrite returns it here as a bare
+ * related-row id string, not an expanded nested row. The `owner` cast
+ * below therefore never actually holds fullName/email, so
+ * ownerName/ownerEmail have always resolved to "". Nothing in the app
+ * renders either field, so this has no user-visible effect, but the
+ * fields are kept for shape compatibility with SlateFile.
  *
  * viewerAccountId is the Appwrite auth user id (SlateUser.accountId) of
  * whoever is asking, i.e. the caller of getFiles, not a value read off

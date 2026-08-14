@@ -99,19 +99,25 @@ export const uploadFile = wrapAction(async (formData: FormData) => {
       tableId: env.filesTableId,
       rowId: ID.unique(),
       // Row-level permissions, granted to the OWNER only (Task 10). The
-      // files table has rowSecurity on but its table-wide permissions are
-      // still exactly read("users") + create("users"): there is
-      // deliberately no table-wide update or delete, since Role.users()
-      // is any signed-in user and would let anyone mutate anyone else's
-      // row. Role.user() takes the Appwrite Auth user id, not the
-      // users-table row id, so this is user.accountId (the id
-      // getCurrentUser reads back off the users row's own accountId
-      // column, which is itself the auth id createAccount received from
-      // account.createEmailToken), not user.id (the users-table row's
-      // own $id, which is what `owner` above points at). Row permissions
-      // are additive on top of the table-wide ones, never a replacement,
-      // so this cannot narrow the existing read("users") that getFiles's
-      // isolation query relies on.
+      // files table has rowSecurity on and its only table-wide
+      // permission is create("users"): there is no table-wide read, and
+      // no table-wide update or delete either, since Role.users() is any
+      // signed-in user and a table-wide grant would let anyone read or
+      // mutate anyone else's row. Role.user() takes the Appwrite Auth
+      // user id, not the users-table row id, so this is user.accountId
+      // (the id getCurrentUser reads back off the users row's own
+      // accountId column, which is itself the auth id createAccount
+      // received from account.createEmailToken), not user.id (the
+      // users-table row's own $id, which is what `owner` above points
+      // at). Row permissions here only ever grant update/delete to the
+      // owner, never read: every read of this table (getFiles,
+      // getStorageSummary, getCurrentUser, deleteFile's getRow) goes
+      // through the admin client instead, with its own filter intact,
+      // because the server is the authorization boundary for reads, not
+      // the database. A table-wide read grant must never be added back:
+      // Appwrite allows open self-signup against this project's public
+      // project id, so read("users") is equivalent to read by anyone on
+      // the internet, not just this app's users.
       permissions: [
         Permission.update(Role.user(user.accountId)),
         Permission.delete(Role.user(user.accountId)),
@@ -468,9 +474,10 @@ export const deleteFile = wrapAction(
  * alone, not the accountId-or-shared-email Query.or getFiles above uses:
  * a user's quota counts what they OWN, not what has been shared with
  * them, so a file shared by someone else must never inflate the
- * viewer's own usage. This still runs entirely through the session
- * client, same as getFiles, so this is not an unfiltered read; the
- * accountId filter is the entire tenant boundary for this query.
+ * viewer's own usage. This runs through the ADMIN client, same as
+ * getFiles, because the files table has no table-level read grant at
+ * all; the accountId filter below is the entire tenant boundary for
+ * this query and must never be widened.
  *
  * No token is minted here. mintUrl (lib/appwrite/mappers.ts) needs the
  * admin client's tokens.write scope and exists to let the browser load a
