@@ -2,6 +2,7 @@ import { FileGrid } from "@/components/file-grid";
 import { StorageChart } from "@/components/storage-chart";
 import { TypeSummary } from "@/components/type-summary";
 import { getFiles, getStorageSummary } from "@/lib/actions/file.actions";
+import { LOAD_FAILED_MESSAGE, logRenderFailure } from "@/lib/render-errors";
 
 // Recent uploads reuses FileGrid (and, transitively, FileCard /
 // FileActions) rather than a second card style: those already handle a
@@ -16,6 +17,11 @@ export default async function DashboardPage() {
     getFiles({ limit: RECENT_LIMIT }),
   ]);
 
+  // Logged server-side, never rendered: see lib/render-errors.ts for why
+  // {result.error} in the DOM is not covered by Next's error redaction.
+  if (!summaryResult.ok) logRenderFailure("DashboardPage summary", summaryResult.error);
+  if (!recentResult.ok) logRenderFailure("DashboardPage recent", recentResult.error);
+
   return (
     <section className="space-y-8">
       <h1 className="font-display text-3xl tracking-tight">Dashboard</h1>
@@ -24,7 +30,7 @@ export default async function DashboardPage() {
         {summaryResult.ok ? (
           <StorageChart summary={summaryResult.data} />
         ) : (
-          <p className="text-danger">{summaryResult.error}</p>
+          <p className="text-danger">{LOAD_FAILED_MESSAGE}</p>
         )}
         {summaryResult.ok && <TypeSummary summary={summaryResult.data} />}
       </div>
@@ -34,7 +40,7 @@ export default async function DashboardPage() {
         {recentResult.ok ? (
           <FileGrid files={recentResult.data.files} />
         ) : (
-          <p className="text-danger">{recentResult.error}</p>
+          <p className="text-danger">{LOAD_FAILED_MESSAGE}</p>
         )}
       </div>
     </section>

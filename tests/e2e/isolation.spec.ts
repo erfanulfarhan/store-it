@@ -6,14 +6,21 @@ import {
   issueOtp,
 } from "./fixtures";
 
-// The files table has rowSecurity off and a table wide read("users")
-// permission (scripts/setup-appwrite.ts): Appwrite itself does not stop
-// one signed-in user from reading another user's rows. The only thing
-// that isolates tenants is the Query.or(accountId, users-contains-email)
-// filter inside getFiles (lib/actions/file.actions.ts). This test proves
-// that filter actually isolates two real, unrelated accounts end to end:
-// remove the filter (or replace it with an unfiltered listRows) and this
-// test fails, because user B's listing would then include user A's file.
+// The files table has rowSecurity ON and, as of the final review fix, no
+// table-level read grant at all (scripts/setup-appwrite.ts). Reads
+// therefore happen server side on the admin client, behind the Server
+// Action boundary, and the database is deliberately not what separates
+// tenants on read: the Query.or(accountId, users-contains-email) filter
+// inside getFiles (lib/actions/file.actions.ts) is, with nothing
+// underneath it. This test proves that filter actually isolates two
+// real, unrelated accounts end to end: remove the filter (or replace it
+// with an unfiltered listRows) and this test fails, because user B's
+// listing would then include user A's file.
+//
+// Writes are a separate mechanism and ARE enforced by Appwrite itself,
+// via the row-level update/delete permissions uploadFile grants the
+// owner alone; tests/e2e/file-actions-security.spec.ts is the proof for
+// that half, and it is unaffected by the read change.
 test("a signed in user's file listing never includes another user's file", async ({
   signedInPage,
 }) => {

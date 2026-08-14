@@ -9,6 +9,39 @@ const deleteRowMock = vi.fn();
 const listRowsMock = vi.fn();
 const createFileTokenMock = vi.fn();
 
+/**
+ * The files table has no table-level read grant (scripts/setup-appwrite.ts),
+ * so a session client cannot list its rows at all: Appwrite rejects with
+ * 401. Modelling that here rather than stubbing a working listRows on the
+ * session client keeps this mock honest, and makes the getFiles test below
+ * fail loudly if getFiles is ever switched back to the session client for
+ * reads instead of silently returning fixture rows it could not really
+ * have read.
+ */
+const sessionListRowsMock = vi.fn(() =>
+  Promise.reject(
+    Object.assign(
+      new Error("The current user is not authorized to perform the requested action."),
+      { code: 401 }
+    )
+  )
+);
+
+/**
+ * Same story for a single row: uploadFile grants the owner update and
+ * delete but not read, so even the owner's session client gets a 404
+ * (verified live) on getRow. deleteFile therefore reads the row it is
+ * about to delete on the admin client, and still deletes it on the
+ * session client, which is where the ownership check actually happens.
+ */
+const sessionGetRowMock = vi.fn(() =>
+  Promise.reject(
+    Object.assign(new Error("Row with the requested ID could not be found."), {
+      code: 404,
+    })
+  )
+);
+
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
 }));
@@ -37,13 +70,14 @@ vi.mock("@/lib/appwrite/client", () => ({
       storage: { createFile: createFileMock, deleteFile: deleteFileMock },
       tables: {
         createRow: createRowMock,
-        getRow: getRowMock,
+        getRow: sessionGetRowMock,
         updateRow: updateRowMock,
         deleteRow: deleteRowMock,
-        listRows: listRowsMock,
+        listRows: sessionListRowsMock,
       },
     }),
   createAdminClient: () => ({
+    tables: { listRows: listRowsMock, getRow: getRowMock },
     tokens: { createFileToken: createFileTokenMock },
   }),
 }));
@@ -54,7 +88,6 @@ vi.mock("@/lib/actions/user.actions", () => ({
       id: "user-row-1",
       fullName: "Test User",
       email: "test@example.com",
-      avatar: "/assets/avatar.svg",
       accountId: "account-1",
     }),
 }));
@@ -183,6 +216,11 @@ describe("deleteFile trusts only the row's own bucketFileId", () => {
     expect(deleteFileMock).not.toHaveBeenCalledWith(
       expect.objectContaining({ fileId: "attacker-supplied-other-row-bucket-file" })
     );
+    // The row lookup is the admin client's; the delete that enforces
+    // ownership is still the session client's. Both halves matter, so
+    // both are pinned.
+    expect(sessionGetRowMock).not.toHaveBeenCalled();
+    expect(deleteRowMock).toHaveBeenCalledTimes(1);
   });
 
   // Surfaced by writing getfiles-resilience.spec.ts: deleting a row whose
@@ -266,5 +304,16 @@ describe("getFiles survives a single file's mint failure", () => {
 
     expect(good?.url).toContain("token=tok");
     expect(bad?.url).toBeNull();
+  });
+
+  // The files table grants no table-level read, so a session-client read
+  // would be a 401 in production even though it returns fixture rows in a
+  // test with a naive mock. Asserting it is never reached keeps this suite
+  // from going green on a code path the real backend rejects.
+  it("reads through the admin client, never the session client", async () => {
+    await getFiles();
+
+    expect(listRowsMock).toHaveBeenCalledTimes(1);
+    expect(sessionListRowsMock).not.toHaveBeenCalled();
   });
 });

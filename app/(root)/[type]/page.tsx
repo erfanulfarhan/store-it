@@ -3,6 +3,7 @@ import { FileGrid } from "@/components/file-grid";
 import { SortSelect } from "@/components/sort-select";
 import { getFiles } from "@/lib/actions/file.actions";
 import { typeSlugToFileTypes, parseSort, truncationNotice } from "@/lib/utils";
+import { LOAD_FAILED_MESSAGE, logRenderFailure } from "@/lib/render-errors";
 
 // Passed explicitly so this route always carries a real Query.limit
 // instead of silently trusting Appwrite's default page size (25):
@@ -34,6 +35,7 @@ export default async function TypePage({
   const notice = result.ok
     ? truncationNotice(result.data.files.length, result.data.total)
     : null;
+  if (!result.ok) logRenderFailure(`TypePage ${type}`, result.error);
 
   return (
     <section className="space-y-6">
@@ -50,7 +52,7 @@ export default async function TypePage({
           {notice && <p className="text-muted text-sm">{notice}</p>}
         </>
       ) : (
-        <p className="text-danger">{result.error}</p>
+        <p className="text-danger">{LOAD_FAILED_MESSAGE}</p>
       )}
     </section>
   );

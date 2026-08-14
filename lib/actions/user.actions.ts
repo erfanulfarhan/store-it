@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 // Query and ID have no factory in lib/appwrite/client.ts, so this file is an
 // unavoidable fourth node-appwrite import site alongside client.ts,
 // scripts/setup-appwrite.ts and tests/e2e/fixtures.ts.
-import { ID, Query } from "node-appwrite";
+import { ID, Query, Permission, Role } from "node-appwrite";
 import {
   createAdminClient,
   createSessionClient,
@@ -16,7 +16,15 @@ import { appwriteEnv } from "@/lib/appwrite/env";
 import { wrapAction } from "@/lib/result";
 import type { SlateUser } from "@/types";
 
-const AVATAR_PLACEHOLDER = "/assets/avatar.svg";
+// There is deliberately no avatar placeholder constant here any more. It
+// pointed at /assets/avatar.svg, an asset that does not exist in public/,
+// and nothing in the app ever rendered a user's avatar, so it was a
+// broken path written into every new row and read back out of every one.
+// Shipping a real placeholder image would have added an asset with no
+// consumer; dropping it removes the only thing that referenced a missing
+// file. The users table keeps its optional `avatar` column
+// (scripts/setup-appwrite.ts) so existing rows are untouched and the
+// script stays idempotent, it is simply no longer written or read.
 
 async function findUserByEmail(email: string) {
   const env = appwriteEnv();
@@ -81,10 +89,24 @@ export const createAccount = wrapAction(
         databaseId: env.databaseId,
         tableId: env.usersTableId,
         rowId: ID.unique(),
+        // Read, for this one user, and nothing else. The users table has
+        // no table-level permissions at all and rowSecurity is on
+        // (scripts/setup-appwrite.ts), so without this the row is
+        // readable only by the server key. That would be fine for the
+        // app's own reads, which all use the admin client, but the files
+        // table's `owner` column is a relationship into this table, and
+        // Appwrite rejects a session client creating a files row that
+        // points at a users row it cannot read: uploads fail with 401
+        // AND still persist a row, so the failure is not even clean.
+        // This is the narrowest grant that fixes that. It exposes the
+        // user's own name and email to the user themselves, nothing
+        // more: verified live that a signed-in account listing this
+        // table unfiltered gets back exactly its own row, and 404s on
+        // anyone else's.
+        permissions: [Permission.read(Role.user(token.userId))],
         data: {
           fullName: fullName.trim(),
           email: normalised,
-          avatar: AVATAR_PLACEHOLDER,
           accountId: token.userId,
         },
       });
@@ -129,10 +151,21 @@ export const verifyOtp = wrapAction(
       secret: otp,
     });
 
+    // sameSite "lax", not "strict". Under "strict" the browser withholds
+    // this cookie on every top-level navigation that originated
+    // somewhere else, so a signed-in visitor arriving from an email, a
+    // chat message or a portfolio link is served as a stranger and lands
+    // on /sign-in, which is statically prerendered and so cannot even
+    // detect the session it is being shown instead of. The only way back
+    // is to redo the whole OTP flow. "lax" still withholds the cookie on
+    // cross-site subrequests and non-GET cross-site form posts, which is
+    // the CSRF protection that actually matters here; the one route that
+    // "strict" was incidentally protecting is /api/session/clear, and it
+    // now carries its own explicit same-origin check (see that route).
     (await cookies()).set(SESSION_COOKIE, sessionSecret, {
       path: "/",
       httpOnly: true,
-      sameSite: "strict",
+      sameSite: "lax",
       secure: process.env.NODE_ENV === "production",
     });
 
@@ -172,11 +205,18 @@ export async function getCurrentUser(): Promise<SlateUser | null> {
   }
 
   const env = appwriteEnv();
-  // Session client, not admin: this filters by the caller's own
-  // accountId, but reading it as the signed-in user (rather than with the
-  // admin key) is the pattern later tasks will copy onto the files table,
-  // where the distinction actually matters.
-  const rows = await session.tables.listRows({
+  // Admin client, not the session client. The users table has no
+  // table-level permissions at all (scripts/setup-appwrite.ts), so a
+  // session client cannot read it: a table-level read grant could only
+  // have named Role.users(), which on Appwrite Cloud means any account
+  // on this project, and self-signup against the public project id is
+  // open, so it exposed every user's name and email to any stranger
+  // (proved by live attack). The identity that scopes this read is
+  // current.$id, which comes from session.account.get() just above and
+  // therefore from the caller's own cookie, never from an argument. The
+  // accountId filter is unchanged.
+  const { tables: adminTables } = createAdminClient();
+  const rows = await adminTables.listRows({
     databaseId: env.databaseId,
     tableId: env.usersTableId,
     queries: [Query.equal("accountId", [current.$id])],
@@ -195,7 +235,6 @@ export async function getCurrentUser(): Promise<SlateUser | null> {
     id: row.$id,
     fullName: row.fullName as string,
     email: row.email as string,
-    avatar: (row.avatar as string) ?? AVATAR_PLACEHOLDER,
     accountId: row.accountId as string,
   };
 }

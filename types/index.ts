@@ -52,7 +52,6 @@ export interface SlateUser {
   id: string;
   fullName: string;
   email: string;
-  avatar: string;
   accountId: string;
 }
 
