@@ -100,6 +100,32 @@ const SLUG_TO_TYPES: Record<string, FileType[]> = {
   others: ["other"],
 };
 
+/**
+ * A bare object literal indexed with SLUG_TO_TYPES[slug] answers truthy
+ * for any inherited Object.prototype key ("__proto__", "constructor",
+ * "toString", "valueOf", "hasOwnProperty", ...), so a slug matching one
+ * of those would have skipped the caller's notFound() guard entirely,
+ * and for "__proto__" specifically would have handed back {} (Object's
+ * own prototype), which has no .length, silently dropping the type
+ * filter in getFiles and listing every one of the caller's files under
+ * a bogus heading. Object.hasOwn checks the object's own keys only, not
+ * its prototype chain, closing that off without restructuring the map
+ * (a Map or Object.create(null) would work too, this is the smallest
+ * change that fixes it here).
+ */
 export function typeSlugToFileTypes(slug: string): FileType[] | null {
-  return SLUG_TO_TYPES[slug] ?? null;
+  return Object.hasOwn(SLUG_TO_TYPES, slug) ? SLUG_TO_TYPES[slug] : null;
+}
+
+/**
+ * Pure notice logic, deliberately separated from the [type] route so it
+ * can be unit tested directly: getFiles reports Appwrite's real
+ * server-side total alongside however many rows the page's Query.limit
+ * actually returned, and this is what turns that pair into an honest
+ * message instead of a silent truncation. Returns null when nothing was
+ * cut off, so a caller can render conditionally without its own
+ * threshold check.
+ */
+export function truncationNotice(shown: number, total: number): string | null {
+  return total > shown ? `Showing the first ${shown} of ${total} files.` : null;
 }

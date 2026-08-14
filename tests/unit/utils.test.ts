@@ -9,6 +9,7 @@ import {
   parseShareEmails,
   buildFileUrl,
   typeSlugToFileTypes,
+  truncationNotice,
 } from "@/lib/utils";
 
 describe("getExtension", () => {
@@ -185,5 +186,39 @@ describe("typeSlugToFileTypes", () => {
 
   it("returns null for an unknown slug so the route can 404", () => {
     expect(typeSlugToFileTypes("nonsense")).toBeNull();
+  });
+
+  // A bare object literal answers truthy for these via the prototype
+  // chain (SLUG_TO_TYPES["__proto__"] is Object.prototype itself, the
+  // rest resolve to inherited Function/Object members), which would
+  // have let each of these bypass the [type] route's notFound() guard.
+  // Object.hasOwn in typeSlugToFileTypes is what keeps every one of
+  // these null.
+  it.each([
+    "__proto__",
+    "constructor",
+    "toString",
+    "valueOf",
+    "hasOwnProperty",
+  ])("returns null for the prototype-chain key %s, not an inherited value", (slug) => {
+    expect(typeSlugToFileTypes(slug)).toBeNull();
+  });
+});
+
+describe("truncationNotice", () => {
+  it("returns null when every matching row was returned", () => {
+    expect(truncationNotice(12, 12)).toBeNull();
+  });
+
+  it("returns null when there are no rows at all", () => {
+    expect(truncationNotice(0, 0)).toBeNull();
+  });
+
+  it("names both the shown count and the real total when the listing was cut off", () => {
+    expect(truncationNotice(100, 137)).toBe("Showing the first 100 of 137 files.");
+  });
+
+  it("still reports a cut off of exactly one file", () => {
+    expect(truncationNotice(100, 101)).toBe("Showing the first 100 of 101 files.");
   });
 });
