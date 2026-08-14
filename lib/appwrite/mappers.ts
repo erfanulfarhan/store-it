@@ -89,7 +89,7 @@ export async function mintUrl(
  */
 export function rowToSlateFile(
   row: Record<string, unknown>,
-  url: string,
+  url: string | null,
   viewerAccountId: string
 ): SlateFile {
   const owner = row.owner as Record<string, unknown> | null | undefined;

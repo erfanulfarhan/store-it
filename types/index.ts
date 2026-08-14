@@ -25,8 +25,16 @@ export interface SlateFile {
   ownerEmail: string;
   createdAt: string;
   updatedAt: string;
-  /** Signed, expiring. Minted per request, never stored. */
-  url: string;
+  /**
+   * Signed, expiring. Minted per request, never stored. Null when
+   * getFiles could not mint a token for this file's bucket object (Task
+   * 10 review round 1, I1(b): e.g. the object no longer exists). A null
+   * url must never take the rest of the listing down with it, and must
+   * never be silently hidden either: the owner needs to be able to see
+   * and delete a row in this state, which is exactly what a rejected
+   * Promise.all used to make impossible.
+   */
+  url: string | null;
   /**
    * True only for the viewer this SlateFile was built for (rowToSlateFile
    * compares row.accountId to the caller's own accountId, Task 10).

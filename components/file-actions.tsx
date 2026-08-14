@@ -93,16 +93,20 @@ export function FileActions({ file }: { file: SlateFile }) {
               Share
             </DropdownMenuItem>
           )}
-          <DropdownMenuLinkItem href={file.url} download={file.name}>
-            Download
-          </DropdownMenuLinkItem>
-          <DropdownMenuLinkItem
-            href={file.url}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Open
-          </DropdownMenuLinkItem>
+          {file.url && (
+            <DropdownMenuLinkItem href={file.url} download={file.name}>
+              Download
+            </DropdownMenuLinkItem>
+          )}
+          {file.url && (
+            <DropdownMenuLinkItem
+              href={file.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open
+            </DropdownMenuLinkItem>
+          )}
           {file.isOwner && (
             <>
               <DropdownMenuSeparator />
@@ -191,14 +195,7 @@ export function FileActions({ file }: { file: SlateFile }) {
                 <Button
                   variant="destructive"
                   disabled={pending}
-                  onClick={() =>
-                    run(() =>
-                      deleteFile({
-                        fileId: file.id,
-                        bucketFileId: file.bucketFileId,
-                      })
-                    )
-                  }
+                  onClick={() => run(() => deleteFile({ fileId: file.id }))}
                 >
                   Delete
                 </Button>
