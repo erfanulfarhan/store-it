@@ -185,7 +185,7 @@ export const getFiles = wrapAction(
 
     // One token per file. This is the first thing to optimise if listing
     // becomes slow: batch or cache by bucketFileId.
-    return Promise.all(
+    const files = await Promise.all(
       rows.rows.map(async (row) =>
         rowToSlateFile(
           row as unknown as Record<string, unknown>,
@@ -193,5 +193,16 @@ export const getFiles = wrapAction(
         )
       )
     );
+
+    // rows.total is Appwrite's server-reported count for the whole
+    // filtered query, independent of how many rows this page's
+    // Query.limit actually returned. Reporting it alongside files (not
+    // dropping it) is what lets a caller tell the visitor the truth when
+    // there are more rows than were fetched, instead of silently
+    // truncating at whatever page size the query used, which is exactly
+    // what happened before this field existed: Appwrite's default page
+    // size of 25 won silently whenever a caller forgot to pass a limit,
+    // with nothing on screen indicating any files were missing.
+    return { files, total: rows.total };
   }
 );

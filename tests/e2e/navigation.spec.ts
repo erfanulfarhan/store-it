@@ -65,3 +65,19 @@ test("the mobile drawer marks the active nav item, and only that one, with aria-
     signedInPage.getByRole("link", { name: "Dashboard" })
   ).not.toHaveAttribute("aria-current");
 });
+
+// A bare object literal's SLUG_TO_TYPES["__proto__"] resolves through the
+// prototype chain instead of returning undefined, so before
+// typeSlugToFileTypes started using Object.hasOwn this slug slipped past
+// the [type] route's notFound() guard and rendered a bogus "__proto__"
+// listing (of the caller's own files, since the type filter it produced
+// had no .length and was silently dropped too). This is the end-to-end
+// proof that the fixed guard actually 404s a real request, not just a
+// unit-level return value.
+test("a prototype chain slug like __proto__ 404s instead of rendering a bogus listing", async ({
+  signedInPage,
+}) => {
+  const response = await signedInPage.goto("/__proto__");
+  expect(response?.status()).toBe(404);
+  await expect(signedInPage.getByText(/could not be found/i)).toBeVisible();
+});
