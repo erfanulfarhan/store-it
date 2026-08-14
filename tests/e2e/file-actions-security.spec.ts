@@ -43,8 +43,10 @@ test("a different signed in user's session is rejected renaming or deleting anot
   // shows the name immediately, then either drops off on success or
   // switches to "failed"). Navigating to Documents and finding it in the
   // grid (as upload.spec.ts and file-actions.spec.ts do) is what proves
-  // the row actually exists before this test goes looking for it.
-  await page.getByRole("link", { name: "Documents" }).click();
+  // the row actually exists before this test goes looking for it. Scoped
+  // to <aside>: Task 12's dashboard TypeSummary also renders a
+  // "Documents" link on "/", where this click happens.
+  await page.locator("aside").getByRole("link", { name: "Documents" }).click();
   await expect(page).toHaveURL("/documents");
   await expect(page.locator("main").getByText(fileName)).toBeVisible();
 
@@ -114,7 +116,9 @@ test("a user a file is shared with can view and download it, but is never offere
   });
   await expect(page.getByText(fileName)).toBeVisible({ timeout: 15_000 });
 
-  await page.getByRole("link", { name: "Documents" }).click();
+  // Scoped to <aside>: Task 12's dashboard TypeSummary also renders a
+  // "Documents" link on "/", where this click happens.
+  await page.locator("aside").getByRole("link", { name: "Documents" }).click();
   await expect(page).toHaveURL("/documents");
   const main = page.locator("main");
   await expect(main.getByText(fileName)).toBeVisible();
@@ -145,7 +149,12 @@ test("a user a file is shared with can view and download it, but is never offere
     await page.getByRole("button", { name: /verify/i }).click();
     await expect(page).toHaveURL("/");
 
-    await page.getByRole("link", { name: "Documents" }).click();
+    // Scoped to <aside>, same reason as above: userB has just landed back
+    // on the dashboard, where TypeSummary's own "Documents" link exists.
+    await page
+      .locator("aside")
+      .getByRole("link", { name: "Documents" })
+      .click();
     await expect(page).toHaveURL("/documents");
     await expect(main.getByText(fileName)).toBeVisible();
 

@@ -1,13 +1,24 @@
 import { test, expect } from "./fixtures";
 
 test("the sidebar links to every file type route", async ({ signedInPage }) => {
+  // Scoped to <aside> (Sidebar's own top level element, components/sidebar.tsx):
+  // Task 12's dashboard now renders its own "Documents"/"Images"/... links
+  // via TypeSummary (components/type-summary.tsx), each card's accessible
+  // name starting with the same word as the sidebar's nav link (e.g.
+  // "Documents 0 B, 0 files"). getByRole's default substring, case
+  // insensitive name matching means an unscoped query for "Documents"
+  // resolves to both while sitting on "/", so the very first iteration
+  // here (starting on the dashboard) needs the sidebar's own landmark to
+  // stay unambiguous. Harmless to keep for every iteration, even the ones
+  // that run from a [type] route where TypeSummary is not present.
+  const sidebar = signedInPage.locator("aside");
   for (const [label, path] of [
     ["Documents", "/documents"],
     ["Images", "/images"],
     ["Media", "/media"],
     ["Others", "/others"],
   ] as const) {
-    await signedInPage.getByRole("link", { name: label }).click();
+    await sidebar.getByRole("link", { name: label }).click();
     await expect(signedInPage).toHaveURL(path);
   }
 });
@@ -24,7 +35,13 @@ test("signing out returns to sign in and clears the session", async ({
 test("the sidebar marks the active nav item, and only that one, with aria-current", async ({
   signedInPage,
 }) => {
-  await signedInPage.getByRole("link", { name: "Documents" }).click();
+  // Scoped to the sidebar's own <aside>, same reason as the test above:
+  // this starts on "/", where TypeSummary's own "Documents" link also
+  // exists.
+  await signedInPage
+    .locator("aside")
+    .getByRole("link", { name: "Documents" })
+    .click();
   await expect(signedInPage).toHaveURL("/documents");
 
   await expect(
