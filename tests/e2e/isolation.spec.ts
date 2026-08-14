@@ -1,0 +1,69 @@
+import {
+  test,
+  expect,
+  createTestUser,
+  deleteTestUser,
+  issueOtp,
+} from "./fixtures";
+
+// The files table has rowSecurity off and a table wide read("users")
+// permission (scripts/setup-appwrite.ts): Appwrite itself does not stop
+// one signed-in user from reading another user's rows. The only thing
+// that isolates tenants is the Query.or(accountId, users-contains-email)
+// filter inside getFiles (lib/actions/file.actions.ts). This test proves
+// that filter actually isolates two real, unrelated accounts end to end:
+// remove the filter (or replace it with an unfiltered listRows) and this
+// test fails, because user B's listing would then include user A's file.
+test("a signed in user's file listing never includes another user's file", async ({
+  signedInPage,
+}) => {
+  const secretFileName = `user-a-secret-${Date.now()}.txt`;
+
+  await signedInPage.setInputFiles('input[type="file"]', {
+    name: secretFileName,
+    mimeType: "text/plain",
+    buffer: Buffer.from(secretFileName),
+  });
+  await expect(signedInPage.getByText(secretFileName)).toBeVisible({
+    timeout: 15_000,
+  });
+
+  // Confirm user A really can see their own file under Documents before
+  // moving on, so a later "not visible" for user B is a real isolation
+  // proof rather than a coincidence of the file never having listed at
+  // all (broken upload, wrong file type, etc).
+  await signedInPage.getByRole("link", { name: "Documents" }).click();
+  await expect(signedInPage).toHaveURL("/documents");
+  await expect(
+    signedInPage.locator("main").getByText(secretFileName)
+  ).toBeVisible();
+
+  await signedInPage.getByRole("button", { name: /sign out/i }).click();
+  await expect(signedInPage).toHaveURL(/sign-in/);
+
+  // A second, completely unrelated account. Not the `user` fixture (that
+  // is userA, torn down automatically), created and torn down by hand
+  // here since this is the one test that needs two real identities.
+  const userB = await createTestUser();
+  try {
+    await signedInPage.goto("/sign-in");
+    await signedInPage.getByLabel(/email/i).fill(userB.email);
+    await signedInPage.getByRole("button", { name: /send code/i }).click();
+    const secret = await issueOtp(userB.userId);
+    await signedInPage.getByRole("textbox", { name: /code/i }).fill(secret);
+    await signedInPage.getByRole("button", { name: /verify/i }).click();
+    await expect(signedInPage).toHaveURL("/");
+
+    await signedInPage.getByRole("link", { name: "Documents" }).click();
+    await expect(signedInPage).toHaveURL("/documents");
+
+    // The actual proof: user B's own listing, scoped to <main> so the
+    // header's persisted upload status widget (see upload.spec.ts) can
+    // never produce a false pass here either.
+    await expect(
+      signedInPage.locator("main").getByText(secretFileName)
+    ).not.toBeVisible();
+  } finally {
+    await deleteTestUser(userB.userId);
+  }
+});

@@ -1,18 +1,27 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-// ID and InputFile have no factory in lib/appwrite/client.ts, so this file
-// is an unavoidable node-appwrite import site, same as user.actions.ts for
-// ID and Query. InputFile is not re-exported from the package root in this
-// SDK version, it ships from its own subpath.
-import { ID } from "node-appwrite";
+// ID, Query and InputFile have no factory in lib/appwrite/client.ts, so
+// this file is an unavoidable node-appwrite import site, same as
+// user.actions.ts for ID and Query. InputFile is not re-exported from the
+// package root in this SDK version, it ships from its own subpath.
+import { ID, Query } from "node-appwrite";
 import { InputFile } from "node-appwrite/file";
-import { createSessionClient } from "@/lib/appwrite/client";
+import { createSessionClient, createAdminClient } from "@/lib/appwrite/client";
 import { appwriteEnv } from "@/lib/appwrite/env";
 import { wrapAction } from "@/lib/result";
 import { getCurrentUser } from "@/lib/actions/user.actions";
-import { getExtension, getFileType, isFileTooLarge, formatBytes } from "@/lib/utils";
+import {
+  getExtension,
+  getFileType,
+  isFileTooLarge,
+  formatBytes,
+  parseSort,
+  sortToOrder,
+} from "@/lib/utils";
 import { MAX_FILE_SIZE_BYTES } from "@/lib/constants";
+import { mintUrl, rowToSlateFile } from "@/lib/appwrite/mappers";
+import type { FileType, SortKey } from "@/types";
 
 /**
  * Both the client guard (file-uploader.tsx) and this one derive their
@@ -24,14 +33,13 @@ function tooLargeMessage(fileName: string): string {
   return `${fileName} is too large. The limit is ${formatBytes(MAX_FILE_SIZE_BYTES)}.`;
 }
 
-// rowToSlateFile (row, url) -> SlateFile is deliberately NOT defined here
-// yet. uploadFile only ever returns { id }, so nothing in this task calls
-// it, and this module has a top level "use server" directive: every
+// rowToSlateFile and mintUrl live in lib/appwrite/mappers.ts, not here:
+// this module has a top level "use server" directive, and every
 // *exported* function in a "use server" file is treated as a Server
-// Action, which Next requires to be async, while a defined-but-unused
-// module-private function trips the project's own zero-new-lint-output
-// bar. Task 9 adds getFiles to this same file and defines the mapper
-// there, right where its first caller lives.
+// Action, which Next requires to be async (confirmed by a real build
+// failure in Task 8). rowToSlateFile is synchronous, so it cannot live in
+// this file at all if it needs to be reusable (Task 12's
+// getStorageSummary imports it too, same as getFiles below does).
 
 export const uploadFile = wrapAction(async (formData: FormData) => {
   const file = formData.get("file");
@@ -111,3 +119,79 @@ export const uploadFile = wrapAction(async (formData: FormData) => {
   revalidatePath("/", "layout");
   return { id: row.$id };
 });
+
+export const getFiles = wrapAction(
+  async (
+    input: {
+      types?: FileType[];
+      searchText?: string;
+      sort?: SortKey;
+      limit?: number;
+    } = {}
+  ) => {
+    // Not wrapped in try/catch: see the identical note on uploadFile
+    // above, getCurrentUser() can throw a Next redirect that must
+    // propagate, not be reported as a failed action.
+    const user = await getCurrentUser();
+    if (!user) throw new Error("You are not signed in.");
+
+    const env = appwriteEnv();
+    // Session client: this is the ONLY client allowed to run the
+    // isolation query below. The files table has rowSecurity off and a
+    // table-wide read("users") permission, so nothing at the database
+    // layer stops one signed-in user from reading every other user's
+    // rows; the Query.or filter two lines down is the entire tenant
+    // boundary. Using the admin client here, even for convenience or
+    // debugging, would silently return every row in the table for every
+    // caller. There is no "admin" or "all files" branch, ever.
+    const { tables } = await createSessionClient();
+    const { field, direction } = sortToOrder(parseSort(input.sort));
+
+    const queries = [
+      // Owned by me, or shared with my email. This must run on every
+      // call, including when types, searchText and sort are all absent.
+      Query.or([
+        Query.equal("accountId", [user.accountId]),
+        Query.contains("users", [user.email]),
+      ]),
+      direction === "asc" ? Query.orderAsc(field) : Query.orderDesc(field),
+    ];
+
+    if (input.types?.length) {
+      queries.push(Query.equal("type", input.types));
+    }
+    if (input.searchText) {
+      queries.push(Query.search("name", input.searchText));
+    }
+    if (input.limit) {
+      queries.push(Query.limit(input.limit));
+    }
+
+    const rows = await tables.listRows({
+      databaseId: env.databaseId,
+      tableId: env.filesTableId,
+      queries,
+    });
+
+    // Admin client, deliberately, but only for minting tokens: confirmed
+    // live against the real project that a session-authenticated user's
+    // role is missing the "tokens.write" scope outright, even for a file
+    // that user owns ("... (role: users) missing scopes
+    // [\"tokens.write\"]"). This client is never used to read the files
+    // table, so it cannot widen which rows a caller can see; the
+    // isolation filter above still runs entirely through the session
+    // client's tables.listRows.
+    const { tokens } = createAdminClient();
+
+    // One token per file. This is the first thing to optimise if listing
+    // becomes slow: batch or cache by bucketFileId.
+    return Promise.all(
+      rows.rows.map(async (row) =>
+        rowToSlateFile(
+          row as unknown as Record<string, unknown>,
+          await mintUrl(tokens, env, row.bucketFileId as string)
+        )
+      )
+    );
+  }
+);

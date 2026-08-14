@@ -1,0 +1,50 @@
+import { test, expect } from "./fixtures";
+
+// Uses the real signedInPage fixture (full OTP flow), not the brief's
+// inline six-line sign-in: the brief's draft signs in manually inside
+// beforeEach, but tests/e2e/fixtures.ts already exports a signedInPage
+// fixture that does the identical real flow and is shared by every other
+// e2e spec in this project.
+test.beforeEach(async ({ signedInPage }) => {
+  for (const name of ["alpha.txt", "zulu.txt"]) {
+    await signedInPage.setInputFiles('input[type="file"]', {
+      name,
+      mimeType: "text/plain",
+      buffer: Buffer.from(name),
+    });
+    // The header's status widget is a client side signal only: it
+    // appears the instant the drop handler starts tracking the file,
+    // before the upload Server Action has even been called, let alone
+    // finished. Waiting for it to disappear again (a successful upload
+    // removes its own entry immediately, file-uploader.tsx) proves the
+    // row actually landed before the next file uploads or the test
+    // navigates away. Without this, two uploads issued back to back can
+    // race the real server side write, and /documents can render before
+    // either row exists.
+    const statusEntry = signedInPage.getByText(name);
+    await expect(statusEntry).toBeVisible({ timeout: 15_000 });
+    await expect(statusEntry).toBeHidden({ timeout: 15_000 });
+  }
+});
+
+test("sorting by name is reflected in the URL and survives a reload", async ({
+  signedInPage,
+}) => {
+  await signedInPage.goto("/documents");
+  await signedInPage.getByLabel(/sort/i).selectOption("name-asc");
+
+  await expect(signedInPage).toHaveURL(/sort=name-asc/);
+
+  const names = signedInPage.getByTestId("file-name");
+  await expect(names.first()).toHaveText("alpha.txt");
+
+  await signedInPage.reload();
+  await expect(names.first()).toHaveText("alpha.txt");
+});
+
+test("an invalid sort in the URL falls back rather than erroring", async ({
+  signedInPage,
+}) => {
+  await signedInPage.goto("/documents?sort=nonsense");
+  await expect(signedInPage.getByTestId("file-name").first()).toBeVisible();
+});

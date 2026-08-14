@@ -1,0 +1,103 @@
+// Deliberately NOT "use server". Every export in a "use server" module
+// must be an async Server Action (Next.js requirement, confirmed by a
+// real build failure in Task 8: "Server Actions must be async
+// functions"), and rowToSlateFile is a synchronous mapper. Splitting both
+// helpers out into this plain module lets file.actions.ts's getFiles
+// (Task 9) and the storage summary action (Task 12) share them without
+// either tripping that constraint.
+//
+// mintUrl takes an already-constructed tokens service as an argument
+// instead of building an Appwrite client itself, so this file never
+// needs `import { Tokens } from "node-appwrite"` (node-appwrite may only
+// be imported in lib/appwrite/client.ts, scripts/setup-appwrite.ts,
+// tests/e2e/fixtures.ts, and for ID/Query/InputFile inside action
+// files). A structural interface below describes only the one method
+// this module calls, so callers can pass either client's `tokens`
+// getter and TypeScript still checks the shape.
+import { buildFileUrl } from "@/lib/utils";
+import { FILE_TOKEN_TTL_SECONDS } from "@/lib/constants";
+import type { SlateFile } from "@/types";
+
+interface TokenService {
+  createFileToken(args: {
+    bucketId: string;
+    fileId: string;
+    expire?: string;
+  }): Promise<{ secret: string }>;
+}
+
+/**
+ * Mints a short lived, signed URL the browser can load directly from
+ * Appwrite. Deliberately never stored: a persisted URL would embed a
+ * token that later expires, and the files table has no url column for
+ * exactly that reason.
+ *
+ * Confirmed live against the real project (a throwaway verification
+ * script, not committed) that this can only be minted with an API key
+ * client: a session-authenticated user's role is missing the
+ * "tokens.write" scope outright ("... (role: users) missing scopes
+ * ([\"tokens.write\"])"), regardless of that user owning the file being
+ * tokenised. So the caller here is expected to pass the tokens service
+ * from createAdminClient(), not createSessionClient(). This is the one
+ * deliberate use of the admin client in the file listing path; it never
+ * touches the files table itself, so it cannot widen which rows a
+ * caller can see. getFiles's own tenant isolation filter (accountId or
+ * shared email) still runs entirely through the session client.
+ */
+export async function mintUrl(
+  tokens: TokenService,
+  env: { endpoint: string; projectId: string; bucketId: string },
+  bucketFileId: string
+): Promise<string> {
+  const expire = new Date(
+    Date.now() + FILE_TOKEN_TTL_SECONDS * 1000
+  ).toISOString();
+
+  const token = await tokens.createFileToken({
+    bucketId: env.bucketId,
+    fileId: bucketFileId,
+    expire,
+  });
+
+  return buildFileUrl({
+    endpoint: env.endpoint,
+    projectId: env.projectId,
+    bucketId: env.bucketId,
+    fileId: bucketFileId,
+    token: token.secret,
+  });
+}
+
+/**
+ * Appwrite row -> the shape the UI is allowed to see. Typed as
+ * Record<string, unknown>, not `any`: this project's lint config treats
+ * @typescript-eslint/no-explicit-any as an error (confirmed in Task 8),
+ * so every field is cast individually instead.
+ *
+ * row.owner is the ManyToOne relationship column to the users table
+ * (scripts/setup-appwrite.ts), which Appwrite expands into the nested
+ * related row rather than just its id, so ownerName/ownerEmail read off
+ * it directly.
+ */
+export function rowToSlateFile(
+  row: Record<string, unknown>,
+  url: string
+): SlateFile {
+  const owner = row.owner as Record<string, unknown> | null | undefined;
+
+  return {
+    id: row.$id as string,
+    name: row.name as string,
+    type: row.type as SlateFile["type"],
+    extension: (row.extension as string) ?? "",
+    size: row.size as number,
+    bucketFileId: row.bucketFileId as string,
+    accountId: row.accountId as string,
+    users: (row.users as string[]) ?? [],
+    ownerName: (owner?.fullName as string) ?? "",
+    ownerEmail: (owner?.email as string) ?? "",
+    createdAt: row.$createdAt as string,
+    updatedAt: row.$updatedAt as string,
+    url,
+  };
+}
