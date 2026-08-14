@@ -34,6 +34,24 @@ function tooLargeMessage(fileName: string): string {
   return `${fileName} is too large. The limit is ${formatBytes(MAX_FILE_SIZE_BYTES)}.`;
 }
 
+/**
+ * True only for Appwrite's own "not found" rejection (always HTTP 404).
+ * Duck-typed rather than `instanceof AppwriteException`, the same way
+ * user.actions.ts's isUnauthorizedRejection checks for 401: AppwriteException
+ * is not one of the names this file is allowed to import from node-appwrite
+ * (only ID, Query, Permission, Role are). Used by deleteFile to tell "the
+ * bucket object was already gone" apart from a real failure worth
+ * reporting as an orphan.
+ */
+function isNotFoundRejection(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code: unknown }).code === 404
+  );
+}
+
 // rowToSlateFile and mintUrl live in lib/appwrite/mappers.ts, not here:
 // this module has a top level "use server" directive, and every
 // *exported* function in a "use server" file is treated as a Server
@@ -156,11 +174,15 @@ export const getFiles = wrapAction(
 
     const env = appwriteEnv();
     // Session client: this is the ONLY client allowed to run the
-    // isolation query below. The files table has rowSecurity off and a
-    // table-wide read("users") permission, so nothing at the database
-    // layer stops one signed-in user from reading every other user's
-    // rows; the Query.or filter two lines down is the entire tenant
-    // boundary. Using the admin client here, even for convenience or
+    // isolation query below. rowSecurity is on for the files table
+    // (Task 10), but that only governs writes: table-wide read("users")
+    // is still what every row is readable under, so nothing at the
+    // database layer stops one signed-in user from reading every other
+    // user's rows; the Query.or filter two lines down is the entire read
+    // side of the tenant boundary. (Writes are isolated separately, by
+    // the row-level update/delete permission uploadFile grants the owner
+    // alone; see the comment above renameFile/updateFileUsers/deleteFile
+    // below.) Using the admin client here, even for convenience or
     // debugging, would silently return every row in the table for every
     // caller. There is no "admin" or "all files" branch, ever.
     const { tables } = await createSessionClient();
@@ -204,14 +226,36 @@ export const getFiles = wrapAction(
 
     // One token per file. This is the first thing to optimise if listing
     // becomes slow: batch or cache by bucketFileId.
+    //
+    // Each mint is caught individually, not left to reject the whole
+    // Promise.all. Review round 1, I1(b): a row whose bucket object no
+    // longer exists (the I1(a) bug above could cause this, but so could
+    // any other cause) used to reject mintUrl, which rejected this
+    // Promise.all, which rejected the whole getFiles call, which took
+    // down the ENTIRE listing for that user, permanently: every card
+    // disappeared, with no UI path left to even see the bad row in order
+    // to delete it. A single unmintable file must degrade only that one
+    // card (SlateFile.url: null; see rowToSlateFile and file-card.tsx /
+    // file-actions.tsx for how a null url renders), never the rest of
+    // the listing.
     const files = await Promise.all(
-      rows.rows.map(async (row) =>
-        rowToSlateFile(
+      rows.rows.map(async (row) => {
+        let url: string | null = null;
+        try {
+          url = await mintUrl(tokens, env, row.bucketFileId as string);
+        } catch (error) {
+          console.error(
+            "[getFiles] failed to mint a URL for a file; it will render without a usable link",
+            { fileId: row.$id, bucketFileId: row.bucketFileId },
+            error
+          );
+        }
+        return rowToSlateFile(
           row as unknown as Record<string, unknown>,
-          await mintUrl(tokens, env, row.bucketFileId as string),
+          url,
           user.accountId
-        )
-      )
+        );
+      })
     );
 
     // rows.total is Appwrite's server-reported count for the whole
@@ -251,11 +295,24 @@ export const renameFile = wrapAction(
     const env = appwriteEnv();
     const { tables } = await createSessionClient();
 
+    // type is derived from extension everywhere else in the app
+    // (uploadFile above, lib/utils.ts's getFileType), so a rename that
+    // changes the extension must recompute type alongside it, not just
+    // extension on its own. Review round 1, I3: verified live that
+    // updating extension without type left a renamed
+    // typeprobe.txt -> typeprobe.png stuck under /documents (type
+    // "document") and never showing under /images, and the inverse is
+    // worse: an image renamed to a document extension keeps type
+    // "image", so file-card.tsx's `file.type === "image"` check still
+    // takes the <img> branch and renders a permanently broken tile.
+    const extension = getExtension(trimmed);
+    const type = getFileType(extension);
+
     await tables.updateRow({
       databaseId: env.databaseId,
       tableId: env.filesTableId,
       rowId: fileId,
-      data: { name: trimmed, extension: getExtension(trimmed) },
+      data: { name: trimmed, extension, type },
     });
 
     revalidatePath("/", "layout");
@@ -295,9 +352,30 @@ export const updateFileUsers = wrapAction(
 );
 
 export const deleteFile = wrapAction(
-  async ({ fileId, bucketFileId }: { fileId: string; bucketFileId: string }) => {
+  async ({ fileId }: { fileId: string }) => {
     const env = appwriteEnv();
     const { tables, storage } = await createSessionClient();
+
+    // The bucket object to delete is read off the row itself, never
+    // trusted from the caller. Review round 1, I1(a): the previous
+    // signature took bucketFileId straight from the client alongside
+    // fileId. Cross-tenant was already safe (another user's bucket
+    // object still rejects with 401), but nothing stopped fileId and
+    // bucketFileId from naming two DIFFERENT rows the same caller owns:
+    // that deleted the wrong row's real bucket object while leaving the
+    // targeted row's own bucketFileId dangling, and getFiles then fails
+    // to mint a URL for that row forever (see the resilience fix on
+    // getFiles below, which stops that from taking down the whole
+    // listing, but the row itself is still permanently broken). Reading
+    // bucketFileId off the row fetched by fileId closes that off
+    // entirely: whatever a caller passes for anything other than fileId
+    // is simply never consulted.
+    const row = await tables.getRow({
+      databaseId: env.databaseId,
+      tableId: env.filesTableId,
+      rowId: fileId,
+    });
+    const bucketFileId = row.bucketFileId as string;
 
     // Row first, bucket second. If the row delete itself is rejected
     // (not this row's owner, the exact case the cross-user security test
@@ -318,18 +396,36 @@ export const deleteFile = wrapAction(
     // re-throws the real failure, rather than swallowing it and reporting
     // success to a caller who would otherwise believe the file was fully
     // gone.
+    //
+    // A 404 here is not that case, though: it means the object was
+    // already gone (a row created directly against the table rather than
+    // through uploadFile, per getfiles-resilience.spec.ts's fixture, or a
+    // previous delete that removed the bucket object but was interrupted
+    // before this row could be removed too). There is nothing to orphan
+    // and nothing to roll back, so this is the one failure that does not
+    // get re-thrown: the row is correctly gone either way, and treating
+    // an already-missing object as a hard failure would block the one
+    // path (deleting through the UI) that gets a row stuck in that state
+    // off the listing at all.
     try {
       await storage.deleteFile({
         bucketId: env.bucketId,
         fileId: bucketFileId,
       });
     } catch (error) {
-      console.error(
-        "[deleteFile] row deleted but bucket object delete failed; orphaned bucket file",
-        { bucketId: env.bucketId, fileId: bucketFileId },
-        error
-      );
-      throw error;
+      if (isNotFoundRejection(error)) {
+        console.warn(
+          "[deleteFile] bucket object was already gone; nothing to clean up",
+          { bucketId: env.bucketId, fileId: bucketFileId }
+        );
+      } else {
+        console.error(
+          "[deleteFile] row deleted but bucket object delete failed; orphaned bucket file",
+          { bucketId: env.bucketId, fileId: bucketFileId },
+          error
+        );
+        throw error;
+      }
     }
 
     revalidatePath("/", "layout");

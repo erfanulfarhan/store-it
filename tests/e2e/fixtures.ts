@@ -7,6 +7,8 @@ import {
   ID,
   Query,
   AppwriteException,
+  Permission,
+  Role,
 } from "node-appwrite";
 import { readEnv } from "@/lib/appwrite/env";
 
@@ -168,6 +170,54 @@ export async function findLatestFileRowByAccountId(
   const row = rows.rows[0];
   if (!row) return null;
   return { id: row.$id, bucketFileId: row.bucketFileId as string };
+}
+
+/**
+ * Creates a files-table row for the given test user directly via the
+ * admin client (never through uploadFile), whose bucketFileId points at
+ * an object that was never actually put in the bucket. Used by
+ * getfiles-resilience.spec.ts to reproduce, live, a row that getFiles's
+ * per-file token mint (lib/actions/file.actions.ts) will fail on (Task 10
+ * review round 1, I1(b)) without needing to first exploit I1(a) or wait
+ * on any other real failure mode. Row permissions still grant the owner
+ * update/delete, exactly like uploadFile would, so the resulting card
+ * behaves like a genuine (if broken) owned file, not a fixture-only
+ * special case.
+ */
+export async function createOrphanFileRow(
+  user: TestUser,
+  name: string
+): Promise<string> {
+  const usersRows = await tables.listRows({
+    databaseId: env.databaseId,
+    tableId: env.usersTableId,
+    queries: [Query.equal("accountId", [user.userId])],
+  });
+  const usersRow = usersRows.rows[0];
+  if (!usersRow) {
+    throw new Error(`createOrphanFileRow: no users row for accountId ${user.userId}`);
+  }
+
+  const row = await tables.createRow({
+    databaseId: env.databaseId,
+    tableId: env.filesTableId,
+    rowId: ID.unique(),
+    permissions: [
+      Permission.update(Role.user(user.userId)),
+      Permission.delete(Role.user(user.userId)),
+    ],
+    data: {
+      name,
+      type: "document",
+      extension: "txt",
+      size: 5,
+      bucketFileId: `does-not-exist-${ID.unique()}`,
+      accountId: user.userId,
+      users: [],
+      owner: usersRow.$id,
+    },
+  });
+  return row.$id;
 }
 
 export interface RowMutationAttempt {
