@@ -18,7 +18,8 @@ describe("readEnv", () => {
   });
 
   it("names the specific missing variable rather than failing vaguely", () => {
-    const { NEXT_PUBLIC_APPWRITE_BUCKET, ...missing } = complete;
+    const missing: Partial<typeof complete> = { ...complete };
+    delete missing.NEXT_PUBLIC_APPWRITE_BUCKET;
     expect(() => readEnv(missing)).toThrow(/NEXT_PUBLIC_APPWRITE_BUCKET/);
   });
 });

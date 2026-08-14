@@ -54,9 +54,9 @@ function isUnauthorizedRejection(error: unknown): boolean {
 }
 
 /**
- * getCurrentUser is called from plain Server Components (every page that
- * guards itself, starting with app/(root)/page.tsx), not just Server
- * Actions, and Next.js only allows cookie mutation from a Server Action
+ * getCurrentUser is called from a plain Server Component (the auth guard
+ * in app/(root)/layout.tsx, which every route under it shares), not just
+ * Server Actions, and Next.js only allows cookie mutation from a Server Action
  * or Route Handler. A stale session (rejected by Appwrite, or pointing at
  * a profile row that no longer exists) still needs its cookie cleared,
  * not just a null returned, or the visitor is stuck bouncing off a

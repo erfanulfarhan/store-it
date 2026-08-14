@@ -62,3 +62,29 @@ test("deleting a file removes it", async ({ signedInPage: page }) => {
 
   await expect(main.getByText("notes.txt")).toHaveCount(0);
 });
+
+test("abandoning a rename and reopening the dialog shows the file's current name, not the abandoned edit", async ({
+  signedInPage: page,
+}) => {
+  const main = page.locator("main");
+  await main.getByRole("button", { name: /actions for notes.txt/i }).click();
+  await page.getByRole("menuitem", { name: /rename/i }).click();
+
+  const nameInput = page.getByLabel(/new name/i);
+  await expect(nameInput).toHaveValue("notes.txt");
+  await nameInput.fill("abandoned-edit.txt");
+
+  // Abandon rather than save: close via Escape, not the Save button.
+  await page.keyboard.press("Escape");
+  await expect(nameInput).toHaveCount(0);
+
+  // notes.txt is unchanged, since the edit was never saved.
+  await expect(main.getByText("notes.txt")).toBeVisible();
+
+  // Reopening must show the file's real current name again, not the text
+  // abandoned above (name/emails are seeded once with useState and were
+  // never reset on open).
+  await main.getByRole("button", { name: /actions for notes.txt/i }).click();
+  await page.getByRole("menuitem", { name: /rename/i }).click();
+  await expect(page.getByLabel(/new name/i)).toHaveValue("notes.txt");
+});

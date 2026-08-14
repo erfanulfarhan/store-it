@@ -72,6 +72,14 @@ test("a signed in user's file listing never includes another user's file", async
       .click();
     await expect(signedInPage).toHaveURL("/documents");
 
+    // Positive control: user B has uploaded nothing, so the listing must
+    // render its real empty state here. Without this, the negative
+    // assertion below would pass just as well if B's page had rendered an
+    // error or nothing at all, which proves nothing about isolation.
+    await expect(
+      signedInPage.locator("main").getByText("Nothing here yet")
+    ).toBeVisible();
+
     // The actual proof: user B's own listing, scoped to <main> so the
     // header's persisted upload status widget (see upload.spec.ts) can
     // never produce a false pass here either.

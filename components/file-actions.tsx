@@ -62,9 +62,13 @@ export function FileActions({ file }: { file: SlateFile }) {
     setPending(false);
     if (!result.ok) {
       toast.error(result.error);
-      return;
+    } else {
+      close();
     }
-    close();
+    // Refreshed either way, not just on success: deleteFile can return
+    // ok:false after the row delete already went through (only the
+    // bucket-object cleanup failed), and skipping the refresh on that
+    // path left a card on screen for a file whose row no longer exists.
     router.refresh();
   }
 
@@ -84,12 +88,27 @@ export function FileActions({ file }: { file: SlateFile }) {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           {file.isOwner && (
-            <DropdownMenuItem onClick={() => setMode("rename")}>
+            <DropdownMenuItem
+              onClick={() => {
+                // Reset on open, not just on mount: name/emails are plain
+                // useState seeded once, so abandoning an edit and
+                // reopening the same file's dialog would otherwise still
+                // show the abandoned text rather than the file's current
+                // values.
+                setName(file.name);
+                setMode("rename");
+              }}
+            >
               Rename
             </DropdownMenuItem>
           )}
           {file.isOwner && (
-            <DropdownMenuItem onClick={() => setMode("share")}>
+            <DropdownMenuItem
+              onClick={() => {
+                setEmails(file.users.join(", "));
+                setMode("share");
+              }}
+            >
               Share
             </DropdownMenuItem>
           )}

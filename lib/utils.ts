@@ -36,13 +36,25 @@ export function getFileType(extension: string): FileType {
 export function formatBytes(bytes: number): string {
   if (bytes <= 0) return "0 B";
   const units = ["B", "KB", "MB", "GB", "TB"];
-  const power = Math.min(
+  let power = Math.min(
     Math.floor(Math.log(bytes) / Math.log(1024)),
     units.length - 1
   );
-  const value = bytes / Math.pow(1024, power);
-  const rounded = power === 0 ? Math.round(value) : Math.round(value * 10) / 10;
+  let rounded = roundForUnit(bytes, power);
+  // Rounding to one decimal can push a value that was a hair under the next
+  // boundary (e.g. 1048575 bytes, one byte short of 1 MB) up to "1024 KB".
+  // When that happens, promote to the next unit rather than displaying a
+  // value the unit itself outgrew.
+  if (rounded >= 1024 && power < units.length - 1) {
+    power += 1;
+    rounded = roundForUnit(bytes, power);
+  }
   return `${rounded} ${units[power]}`;
+}
+
+function roundForUnit(bytes: number, power: number): number {
+  const value = bytes / Math.pow(1024, power);
+  return power === 0 ? Math.round(value) : Math.round(value * 10) / 10;
 }
 
 export function parseSort(raw: string | null | undefined): SortKey {

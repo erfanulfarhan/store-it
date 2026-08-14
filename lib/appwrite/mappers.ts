@@ -79,11 +79,9 @@ export async function mintUrl(
  *
  * row.owner is the ManyToOne relationship column to the users table
  * (scripts/setup-appwrite.ts), but Appwrite returns it here as a bare
- * related-row id string, not an expanded nested row. The `owner` cast
- * below therefore never actually holds fullName/email, so
- * ownerName/ownerEmail have always resolved to "". Nothing in the app
- * renders either field, so this has no user-visible effect, but the
- * fields are kept for shape compatibility with SlateFile.
+ * related-row id string, not an expanded nested row, so it never carries
+ * fullName/email. SlateFile has no ownerName/ownerEmail fields for
+ * exactly that reason: nothing here can populate them.
  *
  * viewerAccountId is the Appwrite auth user id (SlateUser.accountId) of
  * whoever is asking, i.e. the caller of getFiles, not a value read off
@@ -98,8 +96,6 @@ export function rowToSlateFile(
   url: string | null,
   viewerAccountId: string
 ): SlateFile {
-  const owner = row.owner as Record<string, unknown> | null | undefined;
-
   return {
     id: row.$id as string,
     name: row.name as string,
@@ -109,8 +105,6 @@ export function rowToSlateFile(
     bucketFileId: row.bucketFileId as string,
     accountId: row.accountId as string,
     users: (row.users as string[]) ?? [],
-    ownerName: (owner?.fullName as string) ?? "",
-    ownerEmail: (owner?.email as string) ?? "",
     createdAt: row.$createdAt as string,
     updatedAt: row.$updatedAt as string,
     url,
