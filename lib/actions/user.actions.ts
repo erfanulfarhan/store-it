@@ -1,6 +1,7 @@
 "use server";
 
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 // Query and ID have no factory in lib/appwrite/client.ts, so this file is an
 // unavoidable fourth node-appwrite import site alongside client.ts,
 // scripts/setup-appwrite.ts and tests/e2e/fixtures.ts.
@@ -47,19 +48,18 @@ function isUnauthorizedRejection(error: unknown): boolean {
 /**
  * getCurrentUser is called from plain Server Components (every page that
  * guards itself, starting with app/(root)/page.tsx), not just Server
- * Actions. Next.js only allows cookie mutation from a Server Action or
- * Route Handler, so clearing a stale cookie mid-render would otherwise
- * crash the very page trying to find out whether anyone is signed in.
- * Best effort: when it can be cleared, it is; when it can't, the caller
- * still gets null for this request, and the stale cookie is simply
- * overwritten the next time verifyOtp (a real Server Action) runs.
+ * Actions, and Next.js only allows cookie mutation from a Server Action
+ * or Route Handler. A stale session (rejected by Appwrite, or pointing at
+ * a profile row that no longer exists) still needs its cookie cleared,
+ * not just a null returned, or the visitor is stuck bouncing off a
+ * cookie that can never resolve. Route Handlers ARE allowed to clear
+ * cookies, so this redirects there instead of trying to clear the cookie
+ * itself: /api/session/clear deletes it and then redirects on to
+ * /sign-in. redirect() has a `never` return type, so every call site
+ * below is unreachable after it, same as a throw.
  */
-async function clearSessionCookieIfPossible(): Promise<void> {
-  try {
-    (await cookies()).delete(SESSION_COOKIE);
-  } catch {
-    // Not a Server Action or Route Handler: nothing to do here.
-  }
+function redirectToClearSession(): never {
+  redirect("/api/session/clear");
 }
 
 export const createAccount = wrapAction(
@@ -144,9 +144,16 @@ export async function getCurrentUser(): Promise<SlateUser | null> {
   let session;
   try {
     session = await createSessionClient();
-  } catch {
-    // No session cookie at all: the one legitimate "not signed in" case.
-    return null;
+  } catch (error) {
+    if (error instanceof Error && error.message === "No session") {
+      // No session cookie at all: the one legitimate "not signed in" case.
+      return null;
+    }
+    // Anything else here (a misconfigured deployment throwing out of
+    // appwriteEnv(), for instance) is not "not signed in", it is a real
+    // failure, and should surface as one rather than quietly rendering
+    // every visitor as logged out.
+    throw error;
   }
 
   let current;
@@ -159,11 +166,9 @@ export async function getCurrentUser(): Promise<SlateUser | null> {
       throw error;
     }
     // The cookie is set but Appwrite rejects it: expired session or the
-    // underlying auth user was deleted. Genuinely signed out, so drop the
-    // stale cookie instead of stranding the visitor with one that can
-    // never resolve.
-    await clearSessionCookieIfPossible();
-    return null;
+    // underlying auth user was deleted. Genuinely signed out, and the
+    // cookie needs to actually go, not just be treated as absent.
+    redirectToClearSession();
   }
 
   const env = appwriteEnv();
@@ -181,10 +186,9 @@ export async function getCurrentUser(): Promise<SlateUser | null> {
   if (!row) {
     // The auth account is valid but its profile row is gone (deleted out
     // from under an active session). There is no identity left to serve,
-    // and keeping the cookie would strand the visitor on a session that
-    // can never resolve, so clear it here too.
-    await clearSessionCookieIfPossible();
-    return null;
+    // and the cookie needs to actually go here too, not just be dropped
+    // from this one response.
+    redirectToClearSession();
   }
 
   return {

@@ -1,5 +1,12 @@
 import { test as base, expect, type Page } from "@playwright/test";
-import { Client, Users, TablesDB, ID, Query } from "node-appwrite";
+import {
+  Client,
+  Users,
+  TablesDB,
+  ID,
+  Query,
+  AppwriteException,
+} from "node-appwrite";
 import { readEnv } from "@/lib/appwrite/env";
 
 const env = readEnv(process.env);
@@ -66,7 +73,17 @@ export async function deleteTestUser(userId: string): Promise<void> {
       rowId: row.$id,
     });
   }
-  await users.delete({ userId });
+  try {
+    await users.delete({ userId });
+  } catch (error) {
+    // A test that exercises deleteAuthUser() itself (simulating an auth
+    // user deleted out from under an active session) has already removed
+    // this user by the time teardown runs here. Anything other than
+    // "already gone" is a real failure and should still fail the test.
+    if (!(error instanceof AppwriteException) || error.code !== 404) {
+      throw error;
+    }
+  }
 }
 
 /** Returns the OTP secret without going anywhere near an inbox. */
@@ -94,6 +111,16 @@ export async function deleteUserRow(userId: string): Promise<void> {
       rowId: row.$id,
     });
   }
+}
+
+/**
+ * Deletes only the auth user, leaving the profile row behind. The mirror
+ * image of deleteUserRow(): reproduces a session whose underlying
+ * Appwrite account has been deleted while the row Slate reads still
+ * exists.
+ */
+export async function deleteAuthUser(userId: string): Promise<void> {
+  await users.delete({ userId });
 }
 
 export const test = base.extend<{ user: TestUser; signedInPage: Page }>({

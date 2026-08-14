@@ -1,4 +1,23 @@
-import { test, expect, issueOtp, deleteUserRow } from "./fixtures";
+import {
+  test,
+  expect,
+  issueOtp,
+  deleteUserRow,
+  deleteAuthUser,
+} from "./fixtures";
+import type { Page } from "@playwright/test";
+
+/**
+ * A test that only asserts the redirect would still pass with the
+ * cookie left behind, since redirecting to /sign-in with a stale cookie
+ * still set is exactly the bug I1 was about. This checks the cookie
+ * itself is actually gone, not just that the browser ended up somewhere
+ * that looks right.
+ */
+async function expectSessionCookieCleared(page: Page) {
+  const cookies = await page.context().cookies();
+  expect(cookies.find((cookie) => cookie.name === "slate-session")).toBeUndefined();
+}
 
 test("an existing user signs in with an OTP and lands on the dashboard", async ({
   page,
@@ -46,7 +65,7 @@ test("signedInPage fixture lands an authenticated user on the dashboard", async 
   await expect(signedInPage.getByText(user.email)).toBeVisible();
 });
 
-test("a profile row deleted out from under an active session redirects to sign in instead of crashing", async ({
+test("a profile row deleted out from under an active session redirects to sign in and actually clears the cookie", async ({
   signedInPage,
   user,
 }) => {
@@ -56,4 +75,19 @@ test("a profile row deleted out from under an active session redirects to sign i
 
   await signedInPage.goto("/");
   await expect(signedInPage).toHaveURL(/sign-in/);
+  await expectSessionCookieCleared(signedInPage);
+});
+
+test("an auth user deleted out from under an active session redirects to sign in and actually clears the cookie", async ({
+  signedInPage,
+  user,
+}) => {
+  // The other half of the reviewer's repro: the profile row is still
+  // there, but the underlying Appwrite auth account (and so the session
+  // itself) is gone, which Appwrite reports as a 401 on account.get().
+  await deleteAuthUser(user.userId);
+
+  await signedInPage.goto("/");
+  await expect(signedInPage).toHaveURL(/sign-in/);
+  await expectSessionCookieCleared(signedInPage);
 });
