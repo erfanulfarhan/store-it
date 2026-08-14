@@ -3,6 +3,7 @@ import {
   Client,
   Users,
   TablesDB,
+  Storage,
   ID,
   Query,
   AppwriteException,
@@ -18,6 +19,7 @@ const admin = new Client()
 
 const users = new Users(admin);
 const tables = new TablesDB(admin);
+const storage = new Storage(admin);
 
 export interface TestUser {
   userId: string;
@@ -66,7 +68,31 @@ export async function deleteTestUser(userId: string): Promise<void> {
     queries: [Query.equal("accountId", [userId])],
   });
   for (const row of rows.rows) {
-    // Cascades to that user's files rows via the owner relationship.
+    // The owner relationship cascades: deleting this row deletes that
+    // user's files rows too. But a files row only points at a bucket
+    // file, it does not own its lifecycle, so the cascade leaves the
+    // underlying storage object behind. Since Task 9 hasn't wired up
+    // delete yet, an upload test has no other way to reach it, so it is
+    // fetched and removed here, before the row (and its bucketFileId)
+    // disappears, or every upload test run would leak one bucket file
+    // forever.
+    const fileRows = await tables.listRows({
+      databaseId: env.databaseId,
+      tableId: env.filesTableId,
+      queries: [Query.equal("owner", [row.$id])],
+    });
+    for (const fileRow of fileRows.rows) {
+      const bucketFileId = fileRow.bucketFileId as string | undefined;
+      if (!bucketFileId) continue;
+      try {
+        await storage.deleteFile({ bucketId: env.bucketId, fileId: bucketFileId });
+      } catch (error) {
+        if (!(error instanceof AppwriteException) || error.code !== 404) {
+          throw error;
+        }
+      }
+    }
+
     await tables.deleteRow({
       databaseId: env.databaseId,
       tableId: env.usersTableId,

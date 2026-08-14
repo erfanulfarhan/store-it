@@ -146,7 +146,16 @@ async function main() {
     })
   );
 
-  // Files table.
+  // Files table. Read is table-wide, same as the users table: privacy is
+  // enforced by query filtering in the action code (accountId, users),
+  // not by per-row permissions. Create is also table-wide for Role.users()
+  // because uploadFile (Task 8) writes through the session client, not
+  // the admin key, so the signed-in visitor's own role needs to be able
+  // to create a row for the file they just uploaded.
+  const FILES_TABLE_PERMISSIONS = [
+    Permission.read(Role.users()),
+    Permission.create(Role.users()),
+  ];
   await ensure(
     "files table",
     () => tables.getTable({ databaseId: DATABASE_ID, tableId: FILES_TABLE_ID }),
@@ -155,9 +164,19 @@ async function main() {
         databaseId: DATABASE_ID,
         tableId: FILES_TABLE_ID,
         name: "Files",
-        permissions: [Permission.read(Role.users())],
+        permissions: FILES_TABLE_PERMISSIONS,
       })
   );
+  // ensure() above only runs createFn when the table is missing, so a
+  // table provisioned by an earlier task (before uploads existed, with
+  // only read granted) would otherwise keep that narrower permission set
+  // forever. Updating unconditionally keeps this script safe to re-run
+  // and self-healing for that case.
+  await tables.updateTable({
+    databaseId: DATABASE_ID,
+    tableId: FILES_TABLE_ID,
+    permissions: FILES_TABLE_PERMISSIONS,
+  });
   await createIfMissing("files.name column", () =>
     tables.createStringColumn({
       databaseId: DATABASE_ID, tableId: FILES_TABLE_ID,
