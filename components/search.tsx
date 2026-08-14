@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useDebounce } from "use-debounce";
 import { Search as SearchIcon } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -10,13 +11,46 @@ import { formatBytes } from "@/lib/utils";
 import type { SlateFile } from "@/types";
 
 export function Search() {
+  const pathname = usePathname();
   const [term, setTerm] = useState("");
   const [debounced] = useDebounce(term, 300);
   const [results, setResults] = useState<SlateFile[]>([]);
   const [open, setOpen] = useState(false);
 
+  // This lives in Header, which lives in app/(root)/layout.tsx, so it is
+  // never remounted by a route change: without this, the open panel and
+  // its results survive every navigation, sitting at z-40 on top of the
+  // file grid of whatever page the visitor moved to. It could not close
+  // itself either, since clicking a result opens a new tab, leaving the
+  // dropdown up with no obvious way to dismiss it but finding the input
+  // and clearing it by hand. The term is reset alongside the results so
+  // the debounced effect does not simply re-run and reopen the panel.
+  // Adjusted during render rather than in an effect, per React's own
+  // guidance for resetting state when a prop changes, and matching
+  // components/file-uploader.tsx, which resets its own header-level
+  // state on navigation the same way.
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  if (pathname !== prevPathname) {
+    setPrevPathname(pathname);
+    setTerm("");
+    setResults([]);
+    setOpen(false);
+  }
+
+  // Read by the in-flight request below to tell whether the visitor has
+  // navigated since it was issued. The reset above cannot do that on its
+  // own: a request that was already in the air when the route changed
+  // resolves afterwards and would reopen the panel on the new page.
+  // Synced in an effect rather than assigned during render, which React
+  // does not allow for refs.
+  const pathnameRef = useRef(pathname);
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
+
   useEffect(() => {
     let cancelled = false;
+    const issuedOn = pathname;
 
     async function run() {
       // Whitespace-only input performs no query at all, and clearing the
@@ -31,7 +65,9 @@ export function Search() {
       // A slow response for an old term must not overwrite a newer one:
       // this closure's `cancelled` is only ever flipped by ITS OWN effect
       // cleanup, so a stale run from a previous keystroke can never win.
-      if (!cancelled && result.ok) {
+      // Nor may a response that was already in flight when the visitor
+      // navigated reopen the panel on the page they landed on.
+      if (!cancelled && pathnameRef.current === issuedOn && result.ok) {
         setResults(result.data.files);
         setOpen(true);
       }
@@ -41,6 +77,10 @@ export function Search() {
     return () => {
       cancelled = true;
     };
+    // pathname is read through pathnameRef, never as a dependency:
+    // re-running this effect on navigation would re-issue the search for
+    // a term the reset above has already cleared.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debounced]);
 
   return (

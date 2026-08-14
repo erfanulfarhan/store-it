@@ -12,12 +12,13 @@ import {
 
 // The files table has rowSecurity on, and the ONLY row-level grant is
 // update/delete for the owner's own accountId (uploadFile, Task 10).
-// Table-wide permissions on the table itself stay exactly read("users")
-// + create("users") (scripts/setup-appwrite.ts) — there is no table-wide
-// update or delete, on purpose: Role.users() is any signed-in user, and
-// granting it there would let anyone rename or delete anyone else's
-// file, or write their own email into another user's `users` array to
-// mint themselves a signed token for a file they do not own. This test
+// The table's own permissions are exactly create("users") and nothing
+// else (scripts/setup-appwrite.ts): no table-wide update or delete, on
+// purpose, and since the final review fix no table-wide read either.
+// Role.users() is any account on this project, so granting it update or
+// delete there would let anyone rename or delete anyone else's file, or
+// write their own email into another user's `users` array to mint
+// themselves a signed token for a file they do not own. This test
 // proves the row-level grant is genuinely what stands between a second,
 // unrelated account and someone else's file: it uses that second
 // account's own session cookie, produced by a real sign in, to attempt

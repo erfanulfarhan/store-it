@@ -4,7 +4,7 @@
 
 /* Slate is dark-only, there is no light mode to opt in or out of. shadcn's
    generated components ship dark: utility classes (button.tsx, input.tsx,
-   input-otp.tsx, avatar.tsx, dropdown-menu.tsx). Tailwind 4's default dark:
+   input-otp.tsx, dropdown-menu.tsx). Tailwind 4's default dark:
    variant matches prefers-color-scheme, which would make those classes
    depend on the visitor's OS setting. Redefining the variant to always
    match makes them apply unconditionally instead. */
@@ -58,15 +58,6 @@ html, body {
   --color-destructive-foreground: var(--color-fg);
   --color-input: var(--color-border);
   --color-ring: var(--color-accent);
-
-  /* Not specified by the design brief. Derived from the existing palette
-     so the chart component has five distinct series to draw with. Revisit
-     when a screen actually needs chart colours. */
-  --color-chart-1: var(--color-accent);
-  --color-chart-2: var(--color-fg);
-  --color-chart-3: var(--color-muted);
-  --color-chart-4: var(--color-danger);
-  --color-chart-5: var(--color-border);
 
   --radius: var(--radius-card);
 }

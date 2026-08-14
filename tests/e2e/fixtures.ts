@@ -47,10 +47,15 @@ export async function createTestUser(): Promise<TestUser> {
     databaseId: env.databaseId,
     tableId: env.usersTableId,
     rowId: ID.unique(),
+    // Mirrors createAccount (lib/actions/user.actions.ts). The users
+    // table has no table-level permissions and rowSecurity is on, and a
+    // users row that grants its own user nothing makes every upload by
+    // that user fail on the files table's `owner` relationship. A test
+    // user created without this would not behave like a real one.
+    permissions: [Permission.read(Role.user(user.$id))],
     data: {
       fullName,
       email,
-      avatar: "/assets/avatar.svg",
       accountId: user.$id,
     },
   });

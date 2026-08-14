@@ -174,19 +174,32 @@ export const getFiles = wrapAction(
     if (!user) throw new Error("You are not signed in.");
 
     const env = appwriteEnv();
-    // Session client: this is the ONLY client allowed to run the
-    // isolation query below. rowSecurity is on for the files table
-    // (Task 10), but that only governs writes: table-wide read("users")
-    // is still what every row is readable under, so nothing at the
-    // database layer stops one signed-in user from reading every other
-    // user's rows; the Query.or filter two lines down is the entire read
-    // side of the tenant boundary. (Writes are isolated separately, by
-    // the row-level update/delete permission uploadFile grants the owner
-    // alone; see the comment above renameFile/updateFileUsers/deleteFile
-    // below.) Using the admin client here, even for convenience or
-    // debugging, would silently return every row in the table for every
-    // caller. There is no "admin" or "all files" branch, ever.
-    const { tables } = await createSessionClient();
+    // Admin client, deliberately. The files table has NO table-level
+    // read grant at all (scripts/setup-appwrite.ts), so a session client
+    // cannot read it: reads happen here, on the server, behind the
+    // Server Action boundary, with the Query.or filter below as the
+    // entire read side of the tenant boundary.
+    //
+    // This inverts the "admin client only where forced" rule the earlier
+    // tasks followed, and the inversion is the point. That rule existed
+    // to make the database the authorization boundary. The database
+    // could not be one: the only role a browser can hold on this project
+    // is Role.users(), which on Appwrite Cloud means any account on the
+    // project, and self-signup against the public project id is open. A
+    // table-wide read("users") was therefore readable by any stranger,
+    // out of band from this app entirely (proved by live attack: an
+    // outsider account with no Slate account listed every row). Removing
+    // that grant closes the door, and this server-side read is what
+    // stays behind it.
+    //
+    // The filter below is now the ONLY thing separating tenants on read,
+    // with nothing underneath it. It must run on every call and must
+    // never be widened. There is no "admin" or "all files" branch, ever.
+    // (Writes are isolated separately, and still by Appwrite itself: the
+    // row-level update/delete permission uploadFile grants the owner
+    // alone, exercised through the session client. See the comment above
+    // renameFile/updateFileUsers/deleteFile below.)
+    const { tables, tokens } = createAdminClient();
     const { field, direction } = sortToOrder(parseSort(input.sort));
 
     const queries = [
@@ -215,16 +228,17 @@ export const getFiles = wrapAction(
       queries,
     });
 
-    // Admin client, deliberately, but only for minting tokens: confirmed
-    // live against the real project that a session-authenticated user's
-    // role is missing the "tokens.write" scope outright, even for a file
-    // that user owns ("... (role: users) missing scopes
-    // [\"tokens.write\"]"). This client is never used to read the files
-    // table, so it cannot widen which rows a caller can see; the
-    // isolation filter above still runs entirely through the session
-    // client's tables.listRows.
-    const { tokens } = createAdminClient();
-
+    // Tokens come off the same admin client the listRows above used
+    // (destructured together at the top of this function). Minting has
+    // always required it: confirmed live against the real project that a
+    // session-authenticated user's role is missing the "tokens.write"
+    // scope outright, even for a file that user owns ("... (role: users)
+    // missing scopes [\"tokens.write\"]"). It stays bounded the same way
+    // it always was, and that bound is what matters: every bucketFileId
+    // handed to mintUrl comes from a row the filtered query above
+    // already returned, never from a caller, so there is no
+    // token-minting oracle.
+    //
     // One token per file. This is the first thing to optimise if listing
     // becomes slow: batch or cache by bucketFileId.
     //
@@ -273,19 +287,21 @@ export const getFiles = wrapAction(
 );
 
 /**
- * All three actions below use the session client, never the admin client,
- * for exactly the reason getFiles's isolation comment gives above: only
- * the session client actually exercises the permission that enforces the
- * rule. Table-wide permissions on the files table are read("users") and
- * create("users") ONLY (scripts/setup-appwrite.ts); there is no
- * table-wide update or delete. Instead, rowSecurity is on and uploadFile
- * grants each row's update and delete to Role.user(accountId) for its
- * owner alone. So a session client acting for anyone else gets a 401 from
- * Appwrite itself, before this code ever runs a business rule, and a
- * session client acting for the owner succeeds. Confirmed live against
- * the real project (a throwaway probe script, not committed): the owner
- * can update and delete their own row, a different signed-in user is
- * rejected on both, and read stays table-wide and unaffected either way.
+ * All three actions below use the session client, never the admin client.
+ * Unlike the reads above, writes ARE enforced by Appwrite itself, and
+ * only the session client actually exercises that enforcement.
+ *
+ * The files table's only table-wide permission is create("users")
+ * (scripts/setup-appwrite.ts): no table-wide read, and no table-wide
+ * update or delete. Instead rowSecurity is on and uploadFile grants each
+ * row's update and delete to Role.user(accountId) for its owner alone.
+ * So a session client acting for anyone else gets a 401 from Appwrite
+ * before this code runs a single business rule, and a session client
+ * acting for the owner succeeds. Confirmed live against the real project
+ * (throwaway probe scripts, not committed): the owner can update and
+ * delete their own row, a different signed-in user is rejected on both.
+ * Switching any of these three to the admin client would replace a real
+ * database-enforced check with no check at all, so none of them may move.
  */
 
 export const renameFile = wrapAction(
@@ -356,6 +372,18 @@ export const deleteFile = wrapAction(
   async ({ fileId }: { fileId: string }) => {
     const env = appwriteEnv();
     const { tables, storage } = await createSessionClient();
+    // A fourth read site, alongside getFiles, getStorageSummary and
+    // getCurrentUser. The files table grants no table-level read, so the
+    // session client below cannot getRow even on a row it owns
+    // (verified live: 404 row_not_found, since uploadFile grants the
+    // owner update and delete but not read). This lookup therefore runs
+    // on the admin client. It changes nothing about who may delete
+    // what: the deleteRow further down is still the session client's,
+    // still enforced by Appwrite's row-level delete permission, so a
+    // caller who is not the owner reads a row here and is then rejected
+    // having changed nothing, and no field of it is ever returned to
+    // them.
+    const { tables: adminTables } = createAdminClient();
 
     // The bucket object to delete is read off the row itself, never
     // trusted from the caller. Review round 1, I1(a): the previous
@@ -371,7 +399,7 @@ export const deleteFile = wrapAction(
     // bucketFileId off the row fetched by fileId closes that off
     // entirely: whatever a caller passes for anything other than fileId
     // is simply never consulted.
-    const row = await tables.getRow({
+    const row = await adminTables.getRow({
       databaseId: env.databaseId,
       tableId: env.filesTableId,
       rowId: fileId,
@@ -472,9 +500,11 @@ export const getStorageSummary = wrapAction(async () => {
   if (!user) throw new Error("You are not signed in.");
 
   const env = appwriteEnv();
-  // Session client, never admin: this is the query the tenant boundary
-  // rests on, same reasoning as getFiles above.
-  const { tables } = await createSessionClient();
+  // Admin client, same as getFiles and for the same reason: the files
+  // table has no table-level read grant, so a session client cannot read
+  // it at all. The accountId filter below is the whole tenant boundary
+  // for this query and must never be widened.
+  const { tables } = createAdminClient();
 
   const rows = await tables.listRows({
     databaseId: env.databaseId,
